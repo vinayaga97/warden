@@ -1,4 +1,6 @@
+import { getAgentByName } from "agents";
 import { generateText, type ModelMessage } from "ai";
+import type { WardenAgent } from "./agent/warden-agent";
 import { createWorkersAI } from "workers-ai-provider";
 import { buildTools, callOptions, systemPrompt, type FindingsQuery, type ToolBackend } from "./agent/brain";
 import { activeWaivers, findScan, findingsPage, memoryDigest, scanView } from "./agent/queries";
@@ -78,6 +80,7 @@ export async function handleEval(req: Request, env: Env): Promise<Response> {
   try {
     if (path === "/eval/turn") return Response.json(await evalTurn(env, await req.json()));
     if (path === "/eval/judge") return Response.json(await evalJudge(env, await req.json()));
+    if (path === "/eval/scan") return Response.json(await evalScan(env, await req.json()));
   } catch (err) {
     return Response.json({ error: String(err) }, { status: 500 });
   }
@@ -150,4 +153,17 @@ async function evalJudge(
   if (!scoreMatch) throw new Error("judge returned no score: " + text.slice(0, 200));
   const reasoning = text.match(/"reasoning"\s*:\s*"([^"]*)/)?.[1] ?? "";
   return { score: Number(scoreMatch[1]), reasoning, judgeModel: env.JUDGE_MODEL_ID };
+}
+
+/**
+ * Smoke test for the non-LLM pipeline: agent → ScanWorkflow → Go container →
+ * workflow callbacks → SQLite/state. Starts a real scan in a workspace's
+ * agent, or (with scanId) returns its current status.
+ */
+async function evalScan(env: Env, body: { workspace?: string; repo?: string; ref?: string; scanId?: string }) {
+  const ns = env.WardenAgent as unknown as DurableObjectNamespace<WardenAgent>;
+  const agent = await getAgentByName(ns, body.workspace || "smoke-test");
+  if (body.scanId) return JSON.parse(JSON.stringify(await agent.getScan({ scanId: body.scanId })));
+  if (!body.repo) throw new Error("repo is required");
+  return JSON.parse(JSON.stringify(await agent.startScan(body.repo, body.ref || "main")));
 }

@@ -13,6 +13,7 @@ import {
   type WardenState
 } from "../shared/types";
 import { getRuleCatalog } from "../workflow/analyzer";
+import { userFacingError } from "../shared/errors";
 import { buildTools, callOptions, systemPrompt, type FindingsQuery, type ToolBackend } from "./brain";
 import { activeWaivers, findScan, findingsPage, memoryDigest, scanView } from "./queries";
 
@@ -69,7 +70,12 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
         });
       }
     });
-    return result.toUIMessageStreamResponse();
+    return result.toUIMessageStreamResponse({
+      onError: (err) => {
+        metric("chat_error", { workspace: this.name, model: this.env.MODEL_ID, error: String(err).slice(0, 500) });
+        return userFacingError(err);
+      }
+    });
   }
 
   // ------------------------------------------------------- tool backend

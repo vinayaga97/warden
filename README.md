@@ -87,6 +87,15 @@ go run ./cmd/warden scan --format sarif .. > warden.sarif
 go run ./cmd/warden serve             # the HTTP API the Workflow calls
 ```
 
+Pipeline smoke test without the LLM (agent → Workflow → Go container → callbacks → SQLite; summaries fall back to the template):
+
+```bash
+curl -s -X POST localhost:5173/eval/scan -H 'authorization: Bearer local-eval-token' \
+  -d '{"workspace":"smoke","repo":"golang/example","ref":"master"}'          # → {"scanId": ...}
+curl -s -X POST localhost:5173/eval/scan -H 'authorization: Bearer local-eval-token' \
+  -d '{"workspace":"smoke","scanId":"<scanId>"}'                             # → status + report digest
+```
+
 Agent evals against local dev or a preview deploy:
 
 ```bash

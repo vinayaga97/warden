@@ -24,11 +24,15 @@ export function App() {
     name: workspace,
     onStateUpdate: (s) => setState(s)
   });
-  const { messages, sendMessage, addToolApprovalResponse, isStreaming, clearHistory } = useAgentChat({ agent });
+  const { messages, sendMessage, addToolApprovalResponse, isStreaming, clearHistory, error } = useAgentChat({ agent });
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages]);
+  // Braces matter: an effect may only return a cleanup function. Newer Chrome
+  // returns a value from scrollIntoView, which React then tries to call.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   const submit = (text: string) => {
     const t = text.trim();
@@ -75,6 +79,11 @@ export function App() {
             <Message key={m.id} message={m} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />
           ))}
           {isStreaming && <div className="typing muted">Warden is thinking…</div>}
+          {error && !isStreaming && (
+            <div className="error" role="alert">
+              Something went wrong: {friendlyError(error)}
+            </div>
+          )}
           <div ref={endRef} />
         </div>
 
@@ -119,6 +128,14 @@ export function App() {
   );
 }
 
+function friendlyError(err: Error): string {
+  const m = err.message || String(err);
+  if (/4006|neurons|daily free allocation/i.test(m)) {
+    return "the Workers AI daily free allowance is used up. It resets daily, or upgrade to Workers Paid.";
+  }
+  return m.length > 300 ? m.slice(0, 300) + "…" : m;
+}
+
 const STEPS = ["queued", "resolve-ref", "warm-analyzer", "analyze", "summarize"];
 
 function ScanRow({ scan }: { scan: ScanRecord }) {
@@ -158,6 +175,8 @@ function ScanRow({ scan }: { scan: ScanRecord }) {
 }
 
 function Message({ message, onApproval }: { message: UIMessage; onApproval: (id: string, approved: boolean) => void }) {
+  const visible = message.parts.some((p) => (p.type === "text" && p.text.trim() !== "") || isToolUIPart(p));
+  if (!visible) return null; // e.g. a turn that errored before producing output
   return (
     <div className={`msg ${message.role}`}>
       {message.parts.map((part, i) => {
@@ -239,7 +258,8 @@ function Markdown({ text }: { text: string }) {
 
 function inline(s: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|_[^_]+_)/g;
+  // Italic `_x_` only at word boundaries, so ids like scn_1a2b and GITHUB_TOKEN stay intact.
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|(?<!\w)_.+?_(?!\w))/g;
   let last = 0;
   for (const m of s.matchAll(re)) {
     const tok = m[0];
