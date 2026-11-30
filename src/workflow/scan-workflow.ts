@@ -123,20 +123,60 @@ export class ScanWorkflow extends AgentWorkflow<WardenAgent, ScanParams> {
   }
 }
 
+/**
+ * Pin a branch/tag to a commit SHA.
+ *
+ * Without a token we deliberately avoid the GitHub REST API: unauthenticated
+ * calls are limited to 60/hour *per IP*, and Workers egress IPs are shared,
+ * so the budget is routinely exhausted (this produced 403s in production).
+ * The git smart-HTTP endpoint (what `git ls-remote` uses) has no such limit.
+ * With GITHUB_TOKEN we use the API (5,000/hour per token, private repos).
+ */
 async function resolveSha(env: Env, repo: string, ref: string): Promise<string> {
   if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
+  return env.GITHUB_TOKEN ? resolveViaApi(env.GITHUB_TOKEN, repo, ref) : resolveViaGit(repo, ref);
+}
+
+function notFound(repo: string, ref: string): NonRetryableError {
+  return new NonRetryableError(`Repository ${repo} or ref "${ref}" not found (private repos need a GITHUB_TOKEN with read access).`);
+}
+
+async function resolveViaGit(repo: string, ref: string): Promise<string> {
+  const res = await fetch(`https://github.com/${repo}.git/info/refs?service=git-upload-pack`, {
+    headers: { "user-agent": "git/2.45.0 (warden-agent)" },
+    signal: AbortSignal.timeout(20_000)
+  });
+  // GitHub answers 401 (auth challenge) for repos that don't exist or are private.
+  if (res.status === 401 || res.status === 404) throw notFound(repo, ref);
+  if (!res.ok) throw new Error(`GitHub git endpoint returned ${res.status} resolving ${repo}@${ref}`);
+  const refs = new Map<string, string>();
+  for (const m of (await res.text()).matchAll(/([0-9a-f]{40}) ([^\s\0]+)/g)) {
+    if (m[1] && m[2]) refs.set(m[2], m[1]);
+  }
+  const candidates = ref === "HEAD" ? ["HEAD"] : [`refs/heads/${ref}`, `refs/tags/${ref}^{}`, `refs/tags/${ref}`, ref];
+  for (const c of candidates) {
+    const sha = refs.get(c);
+    if (sha) return sha;
+  }
+  throw notFound(repo, ref);
+}
+
+async function resolveViaApi(token: string, repo: string, ref: string): Promise<string> {
   const res = await fetch(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(ref)}`, {
     headers: {
       accept: "application/vnd.github.sha",
       "user-agent": "warden-agent",
       "x-github-api-version": "2022-11-28",
-      ...(env.GITHUB_TOKEN ? { authorization: `Bearer ${env.GITHUB_TOKEN}` } : {})
+      authorization: `Bearer ${token}`
     },
     signal: AbortSignal.timeout(15_000)
   });
-  if (res.status === 404 || res.status === 422) {
-    throw new NonRetryableError(`Repository ${repo} or ref "${ref}" not found (private repos need a GITHUB_TOKEN with read access).`);
+  if (res.status === 404 || res.status === 422) throw notFound(repo, ref);
+  if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0") {
+    const reset = Number(res.headers.get("x-ratelimit-reset") ?? 0) * 1000;
+    throw new NonRetryableError(`GitHub API rate limit exhausted for the configured token; resets ${reset ? new Date(reset).toISOString() : "soon"}.`);
   }
+  if (res.status === 401) throw new NonRetryableError("GITHUB_TOKEN was rejected by GitHub (expired or revoked).");
   if (!res.ok) throw new Error(`GitHub returned ${res.status} resolving ${repo}@${ref}`);
   const sha = (await res.text()).trim();
   if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error(`Unexpected SHA response for ${repo}@${ref}`);

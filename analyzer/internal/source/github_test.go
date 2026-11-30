@@ -61,3 +61,33 @@ func TestSnapshotFromGitHub(t *testing.T) {
 		t.Fatalf("want ErrRateLimited, got %v", err)
 	}
 }
+
+func TestSnapshotWithoutTokenUsesCodeload(t *testing.T) {
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		if r.URL.Path != "/org/repo/tar.gz/0123abc" {
+			http.NotFound(w, r)
+			return
+		}
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gz)
+		_ = tw.WriteHeader(&tar.Header{Name: "repo-0123abc/README.md", Mode: 0o644, Size: 2, Typeflag: tar.TypeReg})
+		_, _ = tw.Write([]byte("hi"))
+		_ = tw.Close()
+		_ = gz.Close()
+		_, _ = w.Write(buf.Bytes())
+	}))
+	defer ts.Close()
+	gh := NewGitHub("")
+	gh.CodeloadURL = ts.URL
+	gh.BaseURL = "http://127.0.0.1:1" // the rate-limited API must not be touched
+	s, err := gh.Snapshot(context.Background(), "org/repo", "0123abc")
+	if err != nil || !s.Has("README.md") || gotAuth != "" || gotPath != "/org/repo/tar.gz/0123abc" {
+		t.Fatalf("codeload path: err=%v path=%q auth=%q", err, gotPath, gotAuth)
+	}
+	if _, err := gh.Snapshot(context.Background(), "org/missing", "0123abc"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound from codeload 404, got %v", err)
+	}
+}

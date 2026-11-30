@@ -29,20 +29,22 @@ var (
 
 // GitHub fetches tarballs. The zero value is not usable; use NewGitHub.
 type GitHub struct {
-	BaseURL string // https://api.github.com, overridable for tests
-	Token   string // optional; raises rate limits and allows private repos
-	Client  *http.Client
-	Limits  snapshot.Limits
+	BaseURL     string // https://api.github.com, overridable for tests
+	CodeloadURL string // https://codeload.github.com: used when no token is configured
+	Token       string // optional; raises rate limits and allows private repos
+	Client      *http.Client
+	Limits      snapshot.Limits
 }
 
 // NewGitHub returns a client with production-safe defaults. Note the explicit
 // timeout: this codebase must pass its own go.http-client-timeout rule.
 func NewGitHub(token string) *GitHub {
 	return &GitHub{
-		BaseURL: "https://api.github.com",
-		Token:   token,
-		Client:  &http.Client{Timeout: 90 * time.Second},
-		Limits:  snapshot.DefaultLimits,
+		BaseURL:     "https://api.github.com",
+		CodeloadURL: "https://codeload.github.com",
+		Token:       token,
+		Client:      &http.Client{Timeout: 90 * time.Second},
+		Limits:      snapshot.DefaultLimits,
 	}
 }
 
@@ -70,15 +72,21 @@ func (g *GitHub) Snapshot(ctx context.Context, repo, ref string) (*snapshot.Snap
 	if err := ValidateRepo(repo, ref); err != nil {
 		return nil, err
 	}
-	url := fmt.Sprintf("%s/repos/%s/tarball/%s", g.BaseURL, repo, ref)
+	// Without a token, skip the REST API: unauthenticated calls are limited
+	// to 60/hour per IP, and container egress IPs are shared. codeload serves
+	// the same tarball (same top-level directory layout) without that limit.
+	url := fmt.Sprintf("%s/%s/tar.gz/%s", g.CodeloadURL, repo, ref)
+	if g.Token != "" {
+		url = fmt.Sprintf("%s/repos/%s/tarball/%s", g.BaseURL, repo, ref)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "warden-analyzer")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	if g.Token != "" {
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 		req.Header.Set("Authorization", "Bearer "+g.Token)
 	}
 	resp, err := g.Client.Do(req)
