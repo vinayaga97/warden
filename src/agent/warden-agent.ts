@@ -14,7 +14,7 @@ import {
 } from "../shared/types";
 import { getRuleCatalog } from "../workflow/analyzer";
 import { userFacingError } from "../shared/errors";
-import { buildTools, callOptions, systemPrompt, type FindingsQuery, type ToolBackend } from "./brain";
+import { buildTools, callOptions, lastUserText, systemPrompt, type FindingsQuery, type ToolBackend } from "./brain";
 import { activeWaivers, findScan, findingsPage, memoryDigest, scanView } from "./queries";
 
 const SCHEMA_VERSION = 1;
@@ -54,7 +54,7 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
         model: workersai(this.env.MODEL_ID),
         system: systemPrompt(new Date(), await this.memory()),
         messages,
-        tools: buildTools(this)
+        tools: buildTools(this, { lastUserText: lastUserText(messages) })
       }),
       abortSignal: options?.abortSignal,
       onEnd: ({ totalUsage, steps }) => {

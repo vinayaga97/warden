@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "warden",
+          "rules": [
+            {
+              "id": "code.todo-ticket",
+              "shortDescription": {
+                "text": "TODO/FIXME comments reference a ticket"
+              },
+              "fullDescription": {
+                "text": "A TODO without a ticket is a promise nobody is tracking. Linking a ticket makes the debt visible, prioritisable and ownable."
+              },
+              "help": {
+                "text": "Reference a ticket: `// TODO(ENG-1234): ...` or `// TODO(#123): ...`, or delete the comment if the work will not happen."
+              }
+            },
+            {
+              "id": "docker.non-root",
+              "shortDescription": {
+                "text": "Containers do not run as root"
+              },
+              "fullDescription": {
+                "text": "A process running as root inside a container turns any code-execution bug into root on the container and widens the blast radius of a container escape."
+              },
+              "help": {
+                "text": "Add `USER \u003cnon-root-uid\u003e` in the final stage, or use a base image that defaults to a non-root user such as `gcr.io/distroless/static:nonroot`."
+              }
+            },
+            {
+              "id": "docker.pinned-base-image",
+              "shortDescription": {
+                "text": "Docker base images are pinned to a tag or digest"
+              },
+              "fullDescription": {
+                "text": "`latest` (or no tag) makes builds non-reproducible: the same commit can produce a different image tomorrow, and a compromised or broken upstream push flows straight into production."
+              },
+              "help": {
+                "text": "Pin to an explicit version tag (e.g. `golang:1.24-alpine`) or, better, a digest (`image@sha256:...`) and let a bot such as Renovate/Dependabot propose bumps."
+              }
+            },
+            {
+              "id": "go.http-client-timeout",
+              "shortDescription": {
+                "text": "Outbound HTTP clients set a timeout"
+              },
+              "fullDescription": {
+                "text": "http.DefaultClient and a zero-value http.Client have no timeout. One slow dependency then holds goroutines and sockets forever, turning a partial outage into a full one."
+              },
+              "help": {
+                "text": "Use a client with an explicit Timeout (`\u0026http.Client{Timeout: 10 * time.Second}`) or pass a context with a deadline via http.NewRequestWithContext."
+              }
+            },
+            {
+              "id": "go.min-version",
+              "shortDescription": {
+                "text": "Go modules target a supported Go version"
+              },
+              "fullDescription": {
+                "text": "Only the two most recent Go releases receive security fixes. Old `go` directives also disable language fixes such as per-iteration loop variables (Go 1.22)."
+              },
+              "help": {
+                "text": "Raise the `go` directive in go.mod (`go mod edit -go=1.24`), run tests, and update CI images to match."
+              }
+            },
+            {
+              "id": "go.no-exit-outside-main",
+              "shortDescription": {
+                "text": "Only package main terminates the process"
+              },
+              "fullDescription": {
+                "text": "os.Exit and log.Fatal in a library skip deferred cleanup (flushing logs, closing connections, graceful shutdown) and take the decision away from the program owner."
+              },
+              "help": {
+                "text": "Return an error up to main and exit there."
+              }
+            },
+            {
+              "id": "go.no-panic-in-library",
+              "shortDescription": {
+                "text": "Library packages return errors instead of panicking"
+              },
+              "fullDescription": {
+                "text": "A panic in a library crashes every caller's process, including servers handling unrelated requests. Errors let the caller decide."
+              },
+              "help": {
+                "text": "Return an error. Panics are acceptable in package main, init(), and Must* helpers whose contract is to panic on programmer error."
+              }
+            },
+            {
+              "id": "go.request-context",
+              "shortDescription": {
+                "text": "HTTP handlers propagate the request context"
+              },
+              "fullDescription": {
+                "text": "context.Background() inside a handler detaches downstream work from the request: client disconnects and deadlines no longer cancel it, so abandoned requests keep consuming database connections and CPU."
+              },
+              "help": {
+                "text": "Use r.Context() (or derive from it with context.WithTimeout) for all work done on behalf of the request."
+              }
+            },
+            {
+              "id": "repo.ci-config",
+              "shortDescription": {
+                "text": "Repository has a CI pipeline"
+              },
+              "fullDescription": {
+                "text": "Changes that are not built and tested automatically on every pull request regress silently. CI is also where Codex checks such as this one run."
+              },
+              "help": {
+                "text": "Add a CI definition, e.g. .github/workflows/ci.yml running build, tests and `warden scan .` on pull requests."
+              }
+            },
+            {
+              "id": "repo.required-files",
+              "shortDescription": {
+                "text": "Repository has required ownership and documentation files"
+              },
+              "fullDescription": {
+                "text": "Every repository needs a README so newcomers can build and run it, and a CODEOWNERS file so reviews are routed to an accountable team. Unowned repos are where incidents go unanswered."
+              },
+              "help": {
+                "text": "Add a README.md describing purpose, build and run steps. Add CODEOWNERS (root, .github/ or docs/) mapping paths to owning teams, e.g. `* @org/team-name`."
+              }
+            },
+            {
+              "id": "secrets.hardcoded",
+              "shortDescription": {
+                "text": "No hardcoded credentials in source"
+              },
+              "fullDescription": {
+                "text": "Credentials committed to git are effectively public: they live forever in history, forks and clones. Leaked tokens are one of the most common initial-access vectors in real incidents."
+              },
+              "help": {
+                "text": "Remove the value, rotate the credential immediately (assume it is compromised), and load it at runtime from a secret store, e.g. `wrangler secret put` for Workers or your platform's secret manager."
+              }
+            },
+            {
+              "id": "workers.compat-date",
+              "shortDescription": {
+                "text": "Workers projects pin a recent compatibility_date"
+              },
+              "fullDescription": {
+                "text": "compatibility_date pins Workers runtime behaviour. A missing date breaks deploys; a very old one means the project misses fixes and drifts from the platform's current semantics, making upgrades large and risky."
+              },
+              "help": {
+                "text": "Set compatibility_date in wrangler.toml / wrangler.jsonc and bump it at least yearly, running tests against the new date before merging."
+              }
+            }
+          ]
+        }
+      },
+      "results": []
+    }
+  ]
+}

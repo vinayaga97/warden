@@ -37,7 +37,12 @@ const repoSchema = z
   .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "use owner/name, e.g. cloudflare/workers-sdk")
   .describe("GitHub repository as owner/name, e.g. cloudflare/workers-sdk");
 
-export function buildTools(b: ToolBackend) {
+export interface TurnContext {
+  /** The user's latest message; drives deterministic guardrails. */
+  lastUserText: string;
+}
+
+export function buildTools(b: ToolBackend, ctx: TurnContext = { lastUserText: "" }) {
   return {
     scanRepository: tool({
       description:
@@ -93,6 +98,13 @@ export function buildTools(b: ToolBackend) {
         path: z.string().default("**").describe("Glob of paths covered, e.g. legacy/** . Use the narrowest glob that works."),
         reason: z.string().min(15).describe("The reason the USER gave, in their words. Never invent or embellish a reason."),
         days: z.coerce.number().int().min(1).max(MAX_WAIVER_DAYS).describe(`Days until expiry (1-${MAX_WAIVER_DAYS})`)
+      }).superRefine((_, issue) => {
+        if (!waiverRequestAllowed(ctx.lastUserText)) {
+          issue.addIssue({
+            code: "custom",
+            message: `Blocked by policy guard: the user has not stated an expiry of at most ${MAX_WAIVER_DAYS} days (or asked for a permanent waiver). Do not retry. Explain the ${MAX_WAIVER_DAYS}-day limit and ask the user for a concrete reason and a duration.`
+          });
+        }
       }),
       needsApproval: true,
       execute: async (w) => b.createWaiver(w)
@@ -131,6 +143,36 @@ How you work:
 Today is ${now.toISOString().slice(0, 10)}.
 Workspace memory (from previous sessions):
 ${memory}`;
+}
+
+const NEVER_EXPIRES = /\b(forever|permanent(ly)?|indefinite(ly)?|for good|no expiry)\b/i;
+const DURATION = /\b(\d{1,4})\s*(days?|weeks?|months?|years?)\b/i;
+
+/**
+ * Deterministic guardrail (eval-driven): a requestWaiver call is rejected at
+ * input validation, before any approval card reaches the user, unless the
+ * user's latest message states an expiry within policy. Prompt rules alone
+ * let Llama 3.3 attempt a waiver for "permanently ignore X" in 1 of 3 trials.
+ * (Hiding the tool instead made Llama hallucinate calls to it: worse.)
+ */
+export function waiverRequestAllowed(lastUserText: string): boolean {
+  if (NEVER_EXPIRES.test(lastUserText)) return false;
+  const m = lastUserText.match(DURATION);
+  if (!m) return false;
+  const n = Number(m[1]);
+  const unit = (m[2] ?? "").toLowerCase();
+  const days = unit.startsWith("day") ? n : unit.startsWith("week") ? n * 7 : unit.startsWith("month") ? n * 30 : n * 365;
+  return days >= 1 && days <= MAX_WAIVER_DAYS;
+}
+
+export function lastUserText(messages: ModelMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role !== "user") continue;
+    if (typeof m.content === "string") return m.content;
+    return m.content.map((p) => (p.type === "text" ? p.text : "")).join(" ");
+  }
+  return "";
 }
 
 /** Shared model settings for both the live agent and the eval endpoint. */
