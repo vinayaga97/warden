@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go analyzer (tests + rule evals)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: analyzer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: analyzer/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Analyzer evals (precision/recall gate)
+        run: go run ./cmd/warden eval analyzer --json ../eval-results-analyzer.json
+
+  dogfood:
+    name: Warden scans its own repo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: analyzer/go.mod
+      - name: Policy gate
+        run: cd analyzer && go run ./cmd/warden scan ..
+      - name: SARIF
+        if: always()
+        run: cd analyzer && go run ./cmd/warden scan --format sarif .. > ../warden.sarif || true
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: warden.sarif
+          category: warden
+
+  web:
+    name: Worker typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+
+  agent-evals:
+    name: Agent evals (prompt / tools / model changes)
+    needs: [web]
+    runs-on: ubuntu-latest
+    # Runs against a deployed preview; needs WARDEN_EVAL_ENDPOINT + EVAL_TOKEN secrets.
+    if: ${{ vars.WARDEN_EVAL_ENDPOINT != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Only when the agent's behaviour can change
+        id: changed
+        run: |
+          base=${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+          if git diff --name-only "$base" HEAD | grep -E '^(src/agent/|src/eval.ts|evals/agent/|wrangler.jsonc)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changed.outputs.run == 'true'
+        with:
+          go-version-file: analyzer/go.mod
+      - name: Scenario evals (k=3 trials, LLM judge)
+        if: steps.changed.outputs.run == 'true'
+        env:
+          EVAL_TOKEN: ${{ secrets.EVAL_TOKEN }}
+          WARDEN_EVAL_ENDPOINT: ${{ vars.WARDEN_EVAL_ENDPOINT }}
+        run: cd analyzer && go run ./cmd/warden eval agent --cases ../evals/agent --trials 3 --json ../eval-results-agent.json

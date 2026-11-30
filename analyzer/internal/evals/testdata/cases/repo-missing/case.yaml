@@ -1,0 +1,5 @@
+description: README present but no CODEOWNERS and no CI
+rules: [repo.required-files, repo.ci-config]
+expect:
+  - {rule: repo.required-files, path: ""}
+  - {rule: repo.ci-config, path: ""}

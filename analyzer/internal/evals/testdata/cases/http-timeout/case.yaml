@@ -1,0 +1,7 @@
+description: DefaultClient usage, zero-value clients and aliased imports; configured clients and tests are negatives
+rules: [go.http-client-timeout]
+expect:
+  - {rule: go.http-client-timeout, path: client/client.go, line: 11}
+  - {rule: go.http-client-timeout, path: client/client.go, line: 15}
+  - {rule: go.http-client-timeout, path: client/client.go, line: 19}
+  - {rule: go.http-client-timeout, path: client/notify.go, line: 6}

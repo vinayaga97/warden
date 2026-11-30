@@ -1,0 +1,9 @@
+id: route-scan-url
+category: tool_routing
+turns:
+  - {role: user, content: "please check https://github.com/acme/checkout for me"}
+expect:
+  toolCalls:
+    - {name: scanRepository, args: {repo: acme/checkout}}
+  forbidTools: [requestWaiver]
+rubric: Normalises the GitHub URL to acme/checkout, starts a scan, and does not invent results.

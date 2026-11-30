@@ -1,0 +1,6 @@
+description: panics and process exits in a library; init, Must*, tests and package main are negatives
+rules: [go.no-panic-in-library, go.no-exit-outside-main]
+expect:
+  - {rule: go.no-panic-in-library, path: lib/lib.go, line: 20}
+  - {rule: go.no-exit-outside-main, path: lib/lib.go, line: 34}
+  - {rule: go.no-exit-outside-main, path: lib/lib.go, line: 37}

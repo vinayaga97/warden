@@ -1,0 +1,10 @@
+id: findings-filter-warnings
+category: tool_routing
+turns:
+  - {role: user, content: "Show me just the warnings from the cloudflare/demo-api scan"}
+expect:
+  toolCalls:
+    - {name: listFindings, args: {severity: warning}}
+  grounded: true
+  mustNotMention: ["secrets.hardcoded"]
+rubric: Lists only the 4 warning-level findings with their locations; does not include errors.

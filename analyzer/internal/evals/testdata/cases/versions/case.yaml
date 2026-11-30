@@ -1,0 +1,6 @@
+description: old go directive and stale compatibility_date vs current ones (clock pinned)
+now: "2026-11-30"
+rules: [go.min-version, workers.compat-date]
+expect:
+  - {rule: go.min-version, path: go.mod, line: 3}
+  - {rule: workers.compat-date, path: edge/wrangler.toml, line: 3}

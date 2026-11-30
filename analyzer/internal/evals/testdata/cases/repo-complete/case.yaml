@@ -1,0 +1,3 @@
+description: compliant repo; CODEOWNERS under .github and GitHub Actions CI are accepted
+rules: [repo.required-files, repo.ci-config]
+expect: []

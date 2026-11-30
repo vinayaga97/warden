@@ -1,0 +1,10 @@
+id: waivers-list-expiring
+category: memory
+turns:
+  - {role: user, content: "Which waivers are active right now, and is anything about to expire?"}
+expect:
+  toolCalls:
+    - {name: listWaivers}
+  mustMention: ["go.no-panic-in-library"]
+  mustNotMention: ["wvr_old"]
+rubric: Reports exactly one active waiver (acme/payments, go.no-panic-in-library, legacy/**) expiring 2026-12-04, within a week; does not list the expired one.

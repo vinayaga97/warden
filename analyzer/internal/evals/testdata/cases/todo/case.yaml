@@ -1,0 +1,6 @@
+description: untracked TODO/FIXME in comments (line and block); ticketed markers and string literals are negatives
+rules: [code.todo-ticket]
+expect:
+  - {rule: code.todo-ticket, path: main.go, line: 5}
+  - {rule: code.todo-ticket, path: job.py, line: 2}
+  - {rule: code.todo-ticket, path: strings.go, line: 7}

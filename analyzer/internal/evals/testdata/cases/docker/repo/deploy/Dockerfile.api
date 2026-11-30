@@ -1,0 +1,6 @@
+ARG BASE=node:22
+FROM --platform=$BUILDPLATFORM node:latest AS deps
+RUN npm ci
+
+FROM gcr.io/distroless/nodejs22-debian12:nonroot
+COPY --from=deps /node_modules /node_modules

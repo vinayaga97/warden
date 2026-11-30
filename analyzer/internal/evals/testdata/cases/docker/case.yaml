@@ -1,0 +1,7 @@
+description: untagged and :latest bases, stage aliases, digests; missing and root USER vs distroless nonroot
+rules: [docker.pinned-base-image, docker.non-root]
+expect:
+  - {rule: docker.pinned-base-image, path: Dockerfile, line: 9}
+  - {rule: docker.non-root, path: Dockerfile, line: 9}
+  - {rule: docker.pinned-base-image, path: deploy/Dockerfile.api, line: 2}
+  - {rule: docker.non-root, path: deploy/worker.Dockerfile, line: 4}

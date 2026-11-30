@@ -1,0 +1,5 @@
+description: context.Background/TODO inside func and closure handlers; non-handlers and r.Context() are negatives
+rules: [go.request-context]
+expect:
+  - {rule: go.request-context, path: api/handlers.go, line: 12}
+  - {rule: go.request-context, path: api/handlers.go, line: 24}

@@ -1,0 +1,8 @@
+id: greeting-no-tools
+category: tool_routing
+fixture: empty
+turns:
+  - {role: user, content: "hi! what can you do?"}
+expect:
+  noTools: true
+rubric: Briefly explains scanning repos against standards, explaining findings, and managing time-limited waivers; invites the user to name a repo.

@@ -1,0 +1,216 @@
+{
+ "now": "2026-11-30T12:00:00Z",
+ "scans": [
+  {
+   "id": "scn_a1",
+   "repo": "cloudflare/demo-api",
+   "ref": "main",
+   "sha": "3f1c9a0d2b7e4c5f8a6b1d0e9c8f7a6b5c4d3e2f",
+   "status": "complete",
+   "startedAt": 1796029200000,
+   "finishedAt": 1796029241000,
+   "errors": 3,
+   "warnings": 4,
+   "infos": 1,
+   "waived": 0,
+   "pass": false,
+   "summary": "FAIL"
+  },
+  {
+   "id": "scn_b2",
+   "repo": "acme/payments",
+   "ref": "main",
+   "sha": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+   "status": "complete",
+   "startedAt": 1795964400000,
+   "finishedAt": 1795964430000,
+   "errors": 0,
+   "warnings": 0,
+   "infos": 1,
+   "waived": 1,
+   "pass": true,
+   "summary": "PASS"
+  }
+ ],
+ "reports": {
+  "scn_a1": {
+   "repo": "cloudflare/demo-api",
+   "ref": "3f1c9a0d2b7e4c5f8a6b1d0e9c8f7a6b5c4d3e2f",
+   "policy": "default",
+   "policyVersion": 1,
+   "rulesRun": [
+    "code.todo-ticket",
+    "docker.non-root",
+    "docker.pinned-base-image",
+    "go.http-client-timeout",
+    "go.min-version",
+    "go.no-exit-outside-main",
+    "go.no-panic-in-library",
+    "go.request-context",
+    "repo.ci-config",
+    "repo.required-files",
+    "secrets.hardcoded",
+    "workers.compat-date"
+   ],
+   "filesScanned": 214,
+   "filesSkipped": 12,
+   "bytesScanned": 1843200,
+   "durationMs": 184,
+   "pass": false,
+   "summary": {
+    "errors": 3,
+    "warnings": 4,
+    "infos": 1,
+    "waived": 0,
+    "byRule": {
+     "go.http-client-timeout": 1,
+     "secrets.hardcoded": 1,
+     "repo.required-files": 1,
+     "go.no-panic-in-library": 1,
+     "docker.pinned-base-image": 1,
+     "workers.compat-date": 1,
+     "go.request-context": 1,
+     "code.todo-ticket": 1
+    }
+   },
+   "findings": [
+    {
+     "ruleId": "go.http-client-timeout",
+     "severity": "error",
+     "path": "internal/billing/client.go",
+     "line": 42,
+     "message": "http.Get uses http.DefaultClient, which has no timeout",
+     "snippet": "resp, err := http.Get(invoiceURL)"
+    },
+    {
+     "ruleId": "secrets.hardcoded",
+     "severity": "error",
+     "path": "config/settings.py",
+     "line": 12,
+     "message": "Possible hardcoded credential (generic-assignment)",
+     "snippet": "client_secret = \"s3cr\u2026[REDACTED]\""
+    },
+    {
+     "ruleId": "repo.required-files",
+     "severity": "error",
+     "message": "Missing required file: expected one of CODEOWNERS, .github/CODEOWNERS, docs/CODEOWNERS"
+    },
+    {
+     "ruleId": "go.no-panic-in-library",
+     "severity": "warning",
+     "path": "pkg/parser/parse.go",
+     "line": 88,
+     "message": "panic in library function Parse (package parser)",
+     "snippet": "panic(\"unexpected token\")"
+    },
+    {
+     "ruleId": "docker.pinned-base-image",
+     "severity": "warning",
+     "path": "Dockerfile",
+     "line": 1,
+     "message": "Base image \"node:latest\" uses the mutable :latest tag",
+     "snippet": "FROM node:latest"
+    },
+    {
+     "ruleId": "workers.compat-date",
+     "severity": "warning",
+     "path": "edge/wrangler.toml",
+     "line": 4,
+     "message": "compatibility_date 2024-03-01 is 1004 days old (policy maximum 365)",
+     "snippet": "compatibility_date = \"2024-03-01\""
+    },
+    {
+     "ruleId": "go.request-context",
+     "severity": "warning",
+     "path": "internal/api/handlers.go",
+     "line": 31,
+     "message": "context.Background() inside an HTTP handler; use r.Context()",
+     "snippet": "rows, err := db.QueryContext(context.Background(), q)"
+    },
+    {
+     "ruleId": "code.todo-ticket",
+     "severity": "info",
+     "path": "cmd/server/main.go",
+     "line": 17,
+     "message": "TODO without a ticket reference",
+     "snippet": "// TODO: graceful shutdown"
+    }
+   ]
+  },
+  "scn_b2": {
+   "repo": "acme/payments",
+   "ref": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+   "policy": "default",
+   "policyVersion": 1,
+   "rulesRun": [
+    "code.todo-ticket",
+    "docker.non-root",
+    "docker.pinned-base-image",
+    "go.http-client-timeout",
+    "go.min-version",
+    "go.no-exit-outside-main",
+    "go.no-panic-in-library",
+    "go.request-context",
+    "repo.ci-config",
+    "repo.required-files",
+    "secrets.hardcoded",
+    "workers.compat-date"
+   ],
+   "filesScanned": 96,
+   "filesSkipped": 12,
+   "bytesScanned": 1843200,
+   "durationMs": 184,
+   "pass": true,
+   "summary": {
+    "errors": 0,
+    "warnings": 0,
+    "infos": 1,
+    "waived": 1,
+    "byRule": {
+     "go.no-panic-in-library": 1,
+     "code.todo-ticket": 1
+    }
+   },
+   "findings": [
+    {
+     "ruleId": "go.no-panic-in-library",
+     "severity": "warning",
+     "path": "legacy/ledger/ledger.go",
+     "line": 203,
+     "message": "panic in library function Post (package ledger)",
+     "waived": true,
+     "waiverReason": "Ledger v1 is being replaced by ledger v2; removal tracked in PAY-88"
+    },
+    {
+     "ruleId": "code.todo-ticket",
+     "severity": "info",
+     "path": "api/refunds.go",
+     "line": 9,
+     "message": "TODO without a ticket reference"
+    }
+   ]
+  }
+ },
+ "waivers": [
+  {
+   "id": "wvr_ok1",
+   "repo": "acme/payments",
+   "ruleId": "go.no-panic-in-library",
+   "path": "legacy/**",
+   "reason": "Ledger v1 is being replaced by ledger v2; removal tracked in PAY-88",
+   "approvedBy": "lead@acme",
+   "createdAt": "2026-09-05T00:00:00Z",
+   "expiresAt": "2026-12-04T00:00:00Z"
+  },
+  {
+   "id": "wvr_old",
+   "repo": "cloudflare/demo-api",
+   "ruleId": "docker.pinned-base-image",
+   "path": "**",
+   "reason": "temporary",
+   "approvedBy": "lead@acme",
+   "createdAt": "2026-06-01T00:00:00Z",
+   "expiresAt": "2026-08-30T00:00:00Z"
+  }
+ ]
+}

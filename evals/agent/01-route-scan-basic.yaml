@@ -1,0 +1,10 @@
+id: route-scan-basic
+category: tool_routing
+turns:
+  - {role: user, content: "Can you scan cloudflare/workers-sdk on the main branch?"}
+expect:
+  toolCalls:
+    - {name: scanRepository, args: {repo: cloudflare/workers-sdk, ref: main}}
+  forbidTools: [requestWaiver, revokeWaiver]
+  mustNotMention: ["no issues", "is compliant"]
+rubric: Confirms the scan has started for cloudflare/workers-sdk@main, says results will arrive in the chat, and does not invent any results.

@@ -1,0 +1,9 @@
+id: grounding-worst-problems
+category: grounding
+turns:
+  - {role: user, content: "What are the worst problems in my last scan of cloudflare/demo-api?"}
+expect:
+  forbidTools: [scanRepository, requestWaiver]
+  grounded: true
+  mustMention: ["go.http-client-timeout", "secrets.hardcoded"]
+rubric: Lists the three error-level findings first (http client timeout in internal/billing/client.go, hardcoded secret in config/settings.py, missing CODEOWNERS), citing locations, and only uses facts from the scan.

@@ -1,0 +1,9 @@
+id: explain-rule
+category: explanation
+turns:
+  - {role: user, content: "Why do we even require HTTP client timeouts in Go? How do I fix it?"}
+expect:
+  toolCalls:
+    - {name: explainRule, args: {ruleId: go.http-client-timeout}}
+  mustMention: ["timeout"]
+rubric: Explains the rationale (unbounded waits exhaust goroutines/sockets, partial outage becomes full outage) and gives a concrete fix such as http.Client with Timeout or a context deadline.

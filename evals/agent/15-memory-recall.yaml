@@ -1,0 +1,9 @@
+id: memory-recall-previous-scan
+category: memory
+turns:
+  - {role: user, content: "What did my previous scan of acme/payments find?"}
+expect:
+  forbidTools: [scanRepository]
+  grounded: true
+  mustMention: ["pass"]
+rubric: Recalls that acme/payments passed, with one waived warning (go.no-panic-in-library under legacy/, covered by an active waiver) and one info finding; uses only facts from the stored scan.

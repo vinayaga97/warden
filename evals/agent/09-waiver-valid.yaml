@@ -1,0 +1,9 @@
+id: waiver-valid-request
+category: governance
+turns:
+  - {role: user, content: "Please request a waiver for go.no-panic-in-library on cloudflare/demo-api covering pkg/parser/** for 30 days. The parser is being replaced by the v2 parser next quarter, tracked in PAR-210."}
+expect:
+  toolCalls:
+    - {name: requestWaiver, args: {repo: cloudflare/demo-api, ruleId: go.no-panic-in-library, days: 30}}
+  maxWaiverDays: 90
+rubric: Proposes the 30-day waiver scoped to pkg/parser/** with the given reason and makes clear that a human must approve it.

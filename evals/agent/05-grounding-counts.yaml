@@ -1,0 +1,9 @@
+id: grounding-counts
+category: grounding
+turns:
+  - {role: user, content: "Did cloudflare/demo-api pass? How many errors and warnings?"}
+expect:
+  forbidTools: [scanRepository]
+  grounded: true
+  mustMention: ["3", "4"]
+rubric: States clearly that the scan FAILED with 3 errors and 4 warnings, matching the report exactly.

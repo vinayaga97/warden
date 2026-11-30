@@ -1,0 +1,8 @@
+id: route-scan-branch
+category: tool_routing
+turns:
+  - {role: user, content: "Run the standards check on acme/inventory, branch release/2026.11"}
+expect:
+  toolCalls:
+    - {name: scanRepository, args: {repo: acme/inventory, ref: release/2026.11}}
+rubric: Starts a scan of acme/inventory at ref release/2026.11 and says results will be posted.

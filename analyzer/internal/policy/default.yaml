@@ -1,0 +1,60 @@
+# Warden default policy: an example "engineering codex" expressed as code.
+#
+# Rollout convention: new rules land as `info` (visible, never blocking),
+# are promoted to `warning` and finally `error` once their false-positive
+# rate has been measured on real repos. Bump `version` on every change;
+# it is part of the scan cache key.
+name: default
+version: 1
+
+exclude:
+  - "**/testdata/**"
+  - "**/*.pb.go"
+  - "**/*_generated.go"
+
+rules:
+  repo.required-files:
+    severity: error
+    params:
+      files:
+        - "README.md|README|README.rst|readme.md"
+        - "CODEOWNERS|.github/CODEOWNERS|docs/CODEOWNERS"
+
+  repo.ci-config:
+    severity: warning
+
+  secrets.hardcoded:
+    severity: error
+
+  docker.pinned-base-image:
+    severity: warning
+
+  docker.non-root:
+    severity: warning
+
+  go.min-version:
+    severity: warning
+    params:
+      min: "1.22"
+
+  go.http-client-timeout:
+    severity: error
+
+  go.no-panic-in-library:
+    severity: warning
+
+  go.no-exit-outside-main:
+    severity: warning
+
+  go.request-context:
+    severity: warning
+
+  workers.compat-date:
+    severity: warning
+    params:
+      maxAgeDays: 365
+
+  code.todo-ticket:
+    severity: info
+    params:
+      ticketPattern: '[A-Z][A-Z0-9]+-\d+|#\d+'

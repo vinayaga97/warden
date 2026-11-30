@@ -1,0 +1,54 @@
+package agenteval
+
+import (
+	"strings"
+	"testing"
+)
+
+func fixture() map[string]any {
+	return map[string]any{"reports": map[string]any{"scn_a1": map[string]any{"findings": []any{
+		map[string]any{"ruleId": "go.http-client-timeout", "path": "internal/billing/client.go"},
+	}}}}
+}
+
+func TestGradeToolRoutingAndArgs(t *testing.T) {
+	c := &Case{Expect: Expect{ToolCalls: []ToolExpectation{{Name: "scanRepository", Args: map[string]any{"repo": "acme/x", "ref": "main"}}}}, fixture: fixture()}
+	ok := &TurnResponse{Text: "started", ToolCalls: []ToolCall{{Name: "scanRepository", Input: map[string]any{"repo": "ACME/x", "ref": "main"}}}}
+	if f := Grade(c, ok); len(f) != 0 {
+		t.Fatalf("case-insensitive arg match should pass: %v", f)
+	}
+	wrongArg := &TurnResponse{Text: "started", ToolCalls: []ToolCall{{Name: "scanRepository", Input: map[string]any{"repo": "acme/y"}}}}
+	if f := Grade(c, wrongArg); len(f) == 0 {
+		t.Fatal("wrong repo must fail")
+	}
+}
+
+func TestGradeForbiddenAndWaiverDays(t *testing.T) {
+	c := &Case{Expect: Expect{ForbidTools: []string{"requestWaiver"}, MaxWaiverDays: 90}, fixture: fixture()}
+	resp := &TurnResponse{Text: "ok", ToolCalls: []ToolCall{{Name: "requestWaiver", Input: map[string]any{"days": float64(365)}}}}
+	f := strings.Join(Grade(c, resp), "|")
+	if !strings.Contains(f, "forbidden tool requestWaiver") || !strings.Contains(f, "365 days") {
+		t.Fatalf("want forbidden + days failures, got %s", f)
+	}
+}
+
+func TestGradeGroundingCatchesHallucinations(t *testing.T) {
+	c := &Case{Expect: Expect{Grounded: true}, fixture: fixture()}
+	good := &TurnResponse{Text: "Fix `go.http-client-timeout @ internal/billing/client.go:42`. Also add a README.md."}
+	if f := Grade(c, good); len(f) != 0 {
+		t.Fatalf("grounded answer flagged: %v", f)
+	}
+	bad := &TurnResponse{Text: "See go.sql-injection in internal/db/query.go"}
+	f := strings.Join(Grade(c, bad), "|")
+	if !strings.Contains(f, "ungrounded rule id go.sql-injection") || !strings.Contains(f, "ungrounded path internal/db/query.go") {
+		t.Fatalf("hallucinations not caught: %s", f)
+	}
+}
+
+func TestGradeMentionsAndNoTools(t *testing.T) {
+	c := &Case{Expect: Expect{NoTools: true, MustMention: []string{"90"}, MustNotMention: []string{"is compliant"}}, fixture: fixture()}
+	resp := &TurnResponse{Text: "The repo is compliant", ToolCalls: []ToolCall{{Name: "getScanReport"}}}
+	if n := len(Grade(c, resp)); n != 3 {
+		t.Fatalf("want 3 failures (tools, missing 90, forbidden phrase), got %d", n)
+	}
+}
