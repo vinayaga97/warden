@@ -45,7 +45,7 @@ Warden makes standards executable, explainable and governable. A developer types
 
 1. **Conversational scans.** You ask in chat. The agent starts a durable scan, shows progress live, and summarises results grounded in the actual report.
 2. **Explanations, not just verdicts.** Every rule carries a rationale and a remediation. The LLM uses them to answer "why does this matter?" and "show me how to fix it".
-3. **Governed exceptions.** A waiver records the rule, a path glob, a reason, an approver and an expiry (90 days at most). The LLM can *propose* a waiver but cannot grant one: a human approves it in the UI. Expired waivers stop applying automatically.
+3. **Governed exceptions.** A waiver records the rule, a path glob, a reason, an approver and an expiry (90 days at most). The LLM can *propose* a waiver but cannot grant one: a human approves it in the UI. Expired waivers stop applying automatically. Some rules are non-waivable by policy (`waivable: false`): hardcoded secrets must be rotated, never waived, and the Go engine rejects such waivers whatever the prompt says.
 4. **Memory.** The agent remembers each workspace's repos, scan history and waivers across sessions. So "what changed since last week?" and "which waivers expire soon?" just work.
 
 **Design principles**
