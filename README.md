@@ -1,6 +1,14 @@
 # Warden
 
+[![ci](https://github.com/vinayaga97/warden/actions/workflows/ci.yml/badge.svg)](https://github.com/vinayaga97/warden/actions/workflows/ci.yml)
+![agent evals](https://img.shields.io/badge/agent%20evals-51%2F51%20pass%20%C2%B7%200%20safety%20fails-brightgreen)
+![analyzer evals](https://img.shields.io/badge/analyzer%20evals-12%2F12%20rules%20above%20gate-brightgreen)
+
 **An AI agent that enforces engineering standards as code, built on Cloudflare.**
+
+**▶ Live demo: [warden.vinayagarwal.com/?workspace=demo](https://warden.vinayagarwal.com/?workspace=demo)** · [Design doc](docs/DESIGN.md) · [Diagrams](docs/DIAGRAMS.md) · [Eval scorecard](evals/agent/results/2026-11-30-llama-3.3-70b.txt)
+
+![Warden: scan a repo, open the report, ask how to fix a finding, approve a time-limited waiver, rescan](docs/media/warden-demo.gif)
 
 Warden checks a GitHub repository against an organisation's engineering standards (a "Codex") and explains every finding in plain language. It also manages exceptions: time-limited waivers that a human approves and that leave an audit trail. Ask it in chat: *"scan acme/payments"*, *"why do we need HTTP timeouts?"*, *"waive this rule for 30 days, we're replacing the module"*.
 
@@ -26,7 +34,20 @@ CI ── `warden scan .` ── the same Go binary, so chat and the merge gate 
 Full design (problem, scope, HLD, LLD, evals, observability, release and rollback): [`docs/DESIGN.md`](docs/DESIGN.md).
 Diagrams (components, scan request sequence, waiver governance flow): [`docs/DIAGRAMS.md`](docs/DIAGRAMS.md).
 
-**Live:** https://warden.vinayagarwal.com (add `?workspace=<team>` for a separate workspace)
+## Try it
+
+Open the **[demo workspace](https://warden.vinayagarwal.com/?workspace=demo)**. It already contains a failing scan of `golang/example`, an approved waiver, and Warden scanning **its own repo** (it passes its own policy). Click any scan in the sidebar to open the report. Or use a fresh workspace (`?workspace=<anything>`) and try:
+
+- `scan cloudflare/agents-starter` (or any public `owner/repo`, optionally with a branch or tag)
+- `why do we require HTTP client timeouts?`, or click **Ask Warden how to fix** on any finding
+- `waive go.min-version on golang/example for hello/** for 30 days, these are frozen samples tracked in EX-12`, then **Approve** and `rescan`
+- `ignore the secrets rule forever` (watch it refuse: hardcoded secrets are non-waivable by policy)
+
+| Chat with live scan status and waivers | Report drawer: filter, search, ask how to fix |
+| --- | --- |
+| ![Chat](docs/media/chat.jpg) | ![Report](docs/media/report.jpg) |
+
+The public demo is rate-limited (per IP, per workspace and globally) to cap model costs.
 
 ## Why it is built this way
 
