@@ -5,6 +5,7 @@ import {
   initialWardenState,
   type Report,
   type RuleMeta,
+  type ScanDetail,
   type ScanParams,
   type ScanRecord,
   type ScanResult,
@@ -152,6 +153,21 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
     return memoryDigest(this.loadScans(), this.loadWaivers(), Date.now());
   }
 
+  // ------------------------------------------------------- HTTP (read-only)
+
+  /** GET .../scans/<scanId>: full report for the UI's report drawer. No LLM involved. */
+  override async onRequest(request: Request): Promise<Response> {
+    const m = new URL(request.url).pathname.match(/\/scans\/(scn_[A-Za-z0-9]+)$/);
+    if (request.method === "GET" && m?.[1]) {
+      const scan = this.loadScans().find((s) => s.id === m[1]);
+      if (!scan) return Response.json({ error: "scan not found" }, { status: 404 });
+      const rules = await this.ruleCatalog().catch(() => [] as RuleMeta[]);
+      const detail: ScanDetail = { scan, report: this.loadReport(scan.id), rules };
+      return Response.json(detail, { headers: { "cache-control": "no-store" } });
+    }
+    return super.onRequest(request);
+  }
+
   // ------------------------------------------- workflow callbacks + RPC
 
   /** RPC from ScanWorkflow: idempotency cache keyed by (repo, sha, policy, waivers). */
@@ -268,7 +284,8 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
       recentScans: scans.filter((s) => s.status === "complete" || s.status === "failed").slice(0, 8),
       waivers: {
         active: active.length,
-        expiringIn7d: active.filter((w) => w.expiresAt && Date.parse(w.expiresAt) - now < 7 * 864e5).length
+        expiringIn7d: active.filter((w) => w.expiresAt && Date.parse(w.expiresAt) - now < 7 * 864e5).length,
+        list: [...active].sort((a, b) => Date.parse(a.expiresAt ?? "") - Date.parse(b.expiresAt ?? "")).slice(0, 20)
       }
     });
   }

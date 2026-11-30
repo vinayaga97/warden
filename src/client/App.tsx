@@ -1,129 +1,205 @@
-import { useAgent } from "agents/react";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
-import { getToolName, isToolUIPart, type UIMessage } from "ai";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { initialWardenState, type ScanRecord, type WardenState } from "../shared/types";
+import { useAgent } from "agents/react";
+import type { UIMessage } from "ai";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { initialWardenState, type WardenState } from "../shared/types";
+import { Composer, type ComposerHandle } from "./components/Composer";
+import { Icon, type IconName } from "./components/Icon";
+import { OpenScanContext } from "./components/Markdown";
+import { Message } from "./components/Message";
+import { ReportDrawer } from "./components/ReportDrawer";
+import { Sidebar } from "./components/Sidebar";
 
-const SUGGESTIONS = [
-  "Scan cloudflare/workers-sdk on main",
-  "What are the worst problems in my last scan?",
-  "Why do we require HTTP client timeouts?",
-  "Which waivers are active?"
+const SUGGESTIONS: { icon: IconName; title: string; prompt: string }[] = [
+  { icon: "scan", title: "Scan a repository", prompt: "Scan golang/example on master" },
+  { icon: "alert", title: "Triage the last scan", prompt: "What are the most important problems in my last scan?" },
+  { icon: "book", title: "Understand a rule", prompt: "Why do we require HTTP client timeouts, and how do I fix a violation?" },
+  { icon: "shield", title: "Review exceptions", prompt: "Which waivers are active, and do any expire soon?" }
 ];
 
 function workspaceFromUrl(): string {
   const w = new URLSearchParams(location.search).get("workspace") ?? "default";
-  return w.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "default";
+  return sanitize(w) || "default";
 }
+const sanitize = (w: string) => w.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
 
 export function App() {
   const workspace = workspaceFromUrl();
   const [state, setState] = useState<WardenState>(initialWardenState);
+  const [connected, setConnected] = useState(false);
+  const [openScan, setOpenScan] = useState<string | null>(null);
+  const composer = useRef<ComposerHandle>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
   const agent = useAgent<WardenState>({
     agent: "warden-agent",
     name: workspace,
-    onStateUpdate: (s) => setState(s)
+    onStateUpdate: (s) => setState(s),
+    onOpen: () => setConnected(true),
+    onClose: () => setConnected(false)
   });
-  const { messages, sendMessage, addToolApprovalResponse, isStreaming, clearHistory, error } = useAgentChat({ agent });
-  const [input, setInput] = useState("");
-  const endRef = useRef<HTMLDivElement>(null);
+  const { messages, sendMessage, addToolApprovalResponse, isStreaming, clearHistory, error, stop, regenerate } = useAgentChat({
+    agent
+  });
 
-  // Braces matter: an effect may only return a cleanup function. Newer Chrome
-  // returns a value from scrollIntoView, which React then tries to call.
+  // An effect may only return a cleanup function (or nothing): keep the braces.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, isStreaming]);
 
-  const submit = (text: string) => {
-    const t = text.trim();
-    if (!t || isStreaming) return;
-    void sendMessage({ role: "user", parts: [{ type: "text", text: t }] });
-    setInput("");
-  };
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    submit(input);
+  const send = useCallback(
+    (text: string) => void sendMessage({ role: "user", parts: [{ type: "text", text }] }),
+    [sendMessage]
+  );
+  const ask = useCallback((prompt: string) => {
+    setOpenScan(null);
+    composer.current?.fill(prompt);
+  }, []);
+
+  return (
+    <OpenScanContext.Provider value={setOpenScan}>
+      <div className="app">
+        <Header workspace={workspace} connected={connected} onClear={clearHistory} />
+        <div className="body">
+          <main className="chat" aria-live="polite">
+            <div className="thread">
+              {messages.length === 0 ? (
+                <EmptyState onPick={send} />
+              ) : (
+                (messages as UIMessage[]).map((m) => (
+                  <Message key={m.id} message={m} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />
+                ))
+              )}
+              {isStreaming && (
+                <div className="row assistant">
+                  <div className="avatar" aria-hidden="true">
+                    <Icon name="shield" size={15} />
+                  </div>
+                  <div className="typing" aria-label="Warden is thinking">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                </div>
+              )}
+              {error && !isStreaming && (
+                <div className="banner error" role="alert">
+                  <Icon name="alert" />
+                  <span>{friendlyError(error)}</span>
+                  <button className="btn ghost small" onClick={() => void regenerate()}>
+                    Retry
+                  </button>
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
+            <Composer ref={composer} busy={isStreaming} onSend={send} onStop={() => void stop()} />
+          </main>
+          <Sidebar state={state} onOpenScan={setOpenScan} />
+        </div>
+        {openScan && <ReportDrawer workspace={workspace} scanId={openScan} onClose={() => setOpenScan(null)} onAsk={ask} />}
+      </div>
+    </OpenScanContext.Provider>
+  );
+}
+
+function Header({ workspace, connected, onClear }: { workspace: string; connected: boolean; onClear: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(workspace);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = setTimeout(() => setConfirmClear(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmClear]);
+
+  const switchTo = () => {
+    const w = sanitize(draft);
+    setEditing(false);
+    if (w && w !== workspace) location.search = `?workspace=${encodeURIComponent(w)}`;
   };
 
   return (
-    <div className="layout">
-      <main className="chat">
-        <header className="bar">
-          <div>
-            <strong>Warden</strong>
-            <span className="muted"> · engineering standards agent · workspace </span>
-            <code>{workspace}</code>
-          </div>
-          <button className="ghost" onClick={clearHistory} title="Clear chat history (scans and waivers are kept)">
-            Clear chat
+    <header className="top">
+      <div className="brand">
+        <span className="logo" aria-hidden="true">
+          <Icon name="shield" size={16} />
+        </span>
+        <span className="brand-name">Warden</span>
+        <span className="brand-tag">Engineering standards agent</span>
+      </div>
+      <div className="top-right">
+        {editing ? (
+          <form
+            className="ws-edit"
+            onSubmit={(e) => {
+              e.preventDefault();
+              switchTo();
+            }}
+          >
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={switchTo} autoFocus aria-label="Workspace name" />
+          </form>
+        ) : (
+          <button className="ws" onClick={() => setEditing(true)} title="Switch workspace: each has its own chat, scans and waivers">
+            <span className="muted">workspace</span> <strong>{workspace}</strong>
           </button>
-        </header>
+        )}
+        <span className={`conn ${connected ? "on" : "off"}`} title={connected ? "Connected" : "Reconnecting…"}>
+          <span className="conn-dot" /> {connected ? "Live" : "Reconnecting"}
+        </span>
+        <button
+          className={`btn ghost small ${confirmClear ? "warn" : ""}`}
+          onClick={() => {
+            if (confirmClear) {
+              onClear();
+              setConfirmClear(false);
+            } else setConfirmClear(true);
+          }}
+          title="Clears chat history only; scans and waivers are kept"
+        >
+          {confirmClear ? "Click again to clear" : "Clear chat"}
+        </button>
+      </div>
+    </header>
+  );
+}
 
-        <div className="messages">
-          {messages.length === 0 && (
-            <div className="empty">
-              <p>
-                Point me at a GitHub repo and I'll check it against your engineering standards, explain every finding,
-                and help you fix it or request a time-limited waiver.
-              </p>
-              <div className="suggestions">
-                {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => submit(s)}>
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {messages.map((m: UIMessage) => (
-            <Message key={m.id} message={m} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />
-          ))}
-          {isStreaming && <div className="typing muted">Warden is thinking…</div>}
-          {error && !isStreaming && (
-            <div className="error" role="alert">
-              Something went wrong: {friendlyError(error)}
-            </div>
-          )}
-          <div ref={endRef} />
-        </div>
-
-        <form className="composer" onSubmit={onSubmit}>
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Scan owner/repo, ask about a finding, or request a waiver…"
-            aria-label="Message"
-            autoFocus
-          />
-          <button type="submit" disabled={isStreaming || !input.trim()}>
-            Send
+function EmptyState({ onPick }: { onPick: (prompt: string) => void }) {
+  return (
+    <div className="empty">
+      <div className="empty-mark" aria-hidden="true">
+        <Icon name="shield" size={26} />
+      </div>
+      <h1>Check any repository against your engineering standards</h1>
+      <p className="lead">
+        Warden scans a GitHub repo with a policy-as-code engine, explains every finding and how to fix it, and manages time-limited
+        exceptions that a human approves.
+      </p>
+      <div className="suggestions">
+        {SUGGESTIONS.map((s) => (
+          <button key={s.title} className="suggestion" onClick={() => onPick(s.prompt)}>
+            <span className="s-icon">
+              <Icon name={s.icon} />
+            </span>
+            <span className="s-text">
+              <strong>{s.title}</strong>
+              <span>{s.prompt}</span>
+            </span>
           </button>
-        </form>
-      </main>
-
-      <aside className="side">
-        <section>
-          <h3>Running</h3>
-          {state.activeScans.length === 0 && <p className="muted">No scans running.</p>}
-          {state.activeScans.map((s) => (
-            <ScanRow key={s.id} scan={s} />
-          ))}
-        </section>
-        <section>
-          <h3>Recent scans</h3>
-          {state.recentScans.length === 0 && <p className="muted">Nothing yet.</p>}
-          {state.recentScans.map((s) => (
-            <ScanRow key={s.id} scan={s} />
-          ))}
-        </section>
-        <section>
-          <h3>Waivers</h3>
-          <p>
-            <strong>{state.waivers.active}</strong> active
-            {state.waivers.expiringIn7d > 0 && <span className="warn"> · {state.waivers.expiringIn7d} expiring within 7 days</span>}
-          </p>
-        </section>
-      </aside>
+        ))}
+      </div>
+      <ol className="how">
+        <li>
+          <strong>Scan</strong> — a durable workflow pins the commit and runs the Go policy engine.
+        </li>
+        <li>
+          <strong>Understand</strong> — every finding links to why the rule exists and how to fix it.
+        </li>
+        <li>
+          <strong>Govern</strong> — exceptions need a reason, expire within 90 days, and are audited.
+        </li>
+      </ol>
     </div>
   );
 }
@@ -131,175 +207,7 @@ export function App() {
 function friendlyError(err: Error): string {
   const m = err.message || String(err);
   if (/4006|neurons|daily free allocation/i.test(m)) {
-    return "the Workers AI daily free allowance is used up. It resets daily, or upgrade to Workers Paid.";
+    return "Workers AI's daily allowance for this account is used up. It resets daily, or upgrade to Workers Paid.";
   }
   return m.length > 300 ? m.slice(0, 300) + "…" : m;
-}
-
-const STEPS = ["queued", "resolve-ref", "warm-analyzer", "analyze", "summarize"];
-
-function ScanRow({ scan }: { scan: ScanRecord }) {
-  const running = scan.status === "queued" || scan.status === "running";
-  const badge = running ? (
-    <span className="badge run">{scan.step ?? scan.status}</span>
-  ) : scan.status === "failed" ? (
-    <span className="badge fail">failed</span>
-  ) : scan.pass ? (
-    <span className="badge pass">pass</span>
-  ) : (
-    <span className="badge fail">fail</span>
-  );
-  const progress = running ? Math.max(0, STEPS.indexOf(scan.step ?? "queued")) / STEPS.length : 1;
-  return (
-    <div className="scan">
-      <div className="scan-top">
-        <span className="repo" title={scan.sha ?? scan.ref}>
-          {scan.repo}
-          <span className="muted">@{(scan.sha ?? scan.ref).slice(0, 10)}</span>
-        </span>
-        {badge}
-      </div>
-      {running ? (
-        <div className="progress">
-          <div style={{ width: `${Math.round(progress * 100)}%` }} />
-        </div>
-      ) : scan.status === "complete" ? (
-        <div className="muted small">
-          {scan.errors} errors · {scan.warnings} warnings · {scan.waived} waived
-        </div>
-      ) : (
-        <div className="muted small">{scan.error}</div>
-      )}
-    </div>
-  );
-}
-
-function Message({ message, onApproval }: { message: UIMessage; onApproval: (id: string, approved: boolean) => void }) {
-  const visible = message.parts.some((p) => (p.type === "text" && p.text.trim() !== "") || isToolUIPart(p));
-  if (!visible) return null; // e.g. a turn that errored before producing output
-  return (
-    <div className={`msg ${message.role}`}>
-      {message.parts.map((part, i) => {
-        if (part.type === "text") return <Markdown key={i} text={part.text} />;
-        if (isToolUIPart(part)) return <ToolPart key={i} part={part} onApproval={onApproval} />;
-        return null;
-      })}
-    </div>
-  );
-}
-
-type ToolPartT = Extract<UIMessage["parts"][number], { toolCallId: string }>;
-
-function ToolPart({ part, onApproval }: { part: ToolPartT; onApproval: (id: string, approved: boolean) => void }) {
-  const name = getToolName(part);
-  const input = toolInput((part as { input?: unknown }).input);
-  const args = Object.entries(input)
-    .filter(([, v]) => v !== undefined && v !== "")
-    .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
-    .join(", ");
-  const approval = (part as { approval?: { id: string; approved?: boolean } }).approval;
-
-  if (part.state === "approval-requested" && approval) {
-    return (
-      <div className="approval">
-        <div>
-          <strong>Approval needed:</strong> {name === "requestWaiver" ? "create waiver" : name}
-        </div>
-        <pre>{JSON.stringify(input, null, 2)}</pre>
-        <div className="row">
-          <button onClick={() => onApproval(approval.id, true)}>Approve</button>
-          <button className="ghost" onClick={() => onApproval(approval.id, false)}>
-            Deny
-          </button>
-        </div>
-      </div>
-    );
-  }
-  const status =
-    part.state === "output-available" ? "done" : part.state === "output-error" ? "error" : part.state === "output-denied" ? "denied" : "…";
-  return (
-    <div className="tool">
-      <code>
-        {name}({args})
-      </code>{" "}
-      <span className="muted">{status}</span>
-    </div>
-  );
-}
-
-/** Tool input should be an object; tolerate a JSON string (or garbage) without mangling it. */
-function toolInput(raw: unknown): Record<string, unknown> {
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  if (typeof raw === "string") {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
-    } catch {
-      /* fall through */
-    }
-    return { input: raw.length > 80 ? raw.slice(0, 80) + "…" : raw };
-  }
-  return {};
-}
-
-/** Minimal, safe Markdown: paragraphs, bullets, **bold**, _italic_, `code`. No HTML injection. */
-function Markdown({ text }: { text: string }) {
-  const blocks: ReactNode[] = [];
-  let list: string[] = [];
-  const flush = () => {
-    if (list.length) {
-      blocks.push(
-        <ul key={blocks.length}>
-          {list.map((l, i) => (
-            <li key={i}>{inline(l)}</li>
-          ))}
-        </ul>
-      );
-      list = [];
-    }
-  };
-  let fence: string[] | null = null;
-  for (const line of text.split("\n")) {
-    if (/^\s*```/.test(line)) {
-      if (fence === null) {
-        flush();
-        fence = [];
-      } else {
-        blocks.push(<pre key={blocks.length}>{fence.join("\n")}</pre>);
-        fence = null;
-      }
-      continue;
-    }
-    if (fence !== null) {
-      fence.push(line);
-      continue;
-    }
-    const m = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
-    if (m) {
-      list.push(m[1] ?? "");
-      continue;
-    }
-    flush();
-    if (line.trim()) blocks.push(<p key={blocks.length}>{inline(line)}</p>);
-  }
-  flush();
-  if (fence !== null) blocks.push(<pre key={blocks.length}>{fence.join("\n")}</pre>); // unterminated fence while streaming
-  return <div className="md">{blocks}</div>;
-}
-
-function inline(s: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  // Italic `_x_` only at word boundaries, so ids like scn_1a2b and GITHUB_TOKEN stay intact.
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|(?<!\w)_.+?_(?!\w))/g;
-  let last = 0;
-  for (const m of s.matchAll(re)) {
-    const tok = m[0];
-    if (m.index > last) out.push(s.slice(last, m.index));
-    if (tok.startsWith("`")) out.push(<code key={m.index}>{tok.slice(1, -1)}</code>);
-    else if (tok.startsWith("**")) out.push(<strong key={m.index}>{tok.slice(2, -2)}</strong>);
-    else out.push(<em key={m.index}>{tok.slice(1, -1)}</em>);
-    last = m.index + tok.length;
-  }
-  if (last < s.length) out.push(s.slice(last));
-  return out;
 }

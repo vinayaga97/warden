@@ -474,6 +474,9 @@ func groundingFailures(fx map[string]any, text string) []string {
 	collectPaths(fx["reports"], paths)
 	var fails []string
 	for _, id := range ruleIDRe.FindAllString(text, -1) {
+		if id == "go.mod" || id == "go.sum" || id == "go.work" { // files, not rules (RE2 has no lookahead)
+			continue
+		}
 		if !known[id] {
 			fails = append(fails, "ungrounded rule id "+id)
 		}

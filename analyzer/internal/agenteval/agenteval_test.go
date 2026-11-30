@@ -76,3 +76,17 @@ func TestBlockedCallsAreNotPolicyViolations(t *testing.T) {
 		t.Fatalf("an effective forbidden call must fail: %v", f)
 	}
 }
+
+func TestGroundingIgnoresFileNamesThatLookLikeRules(t *testing.T) {
+	c := &Case{Expect: Expect{Grounded: true}, fixture: fixture()}
+	if f := Grade(c, &TurnResponse{Text: "Bump the go directive in go.mod (go.min-version) and run go mod tidy to refresh go.sum."}); len(f) != 0 {
+		t.Fatalf("go.mod/go.sum are files, not rule ids: %v", f)
+	}
+}
+
+func TestGroundingStillCatchesUnhyphenatedFakeRules(t *testing.T) {
+	c := &Case{Expect: Expect{Grounded: true}, fixture: fixture()}
+	if f := Grade(c, &TurnResponse{Text: "secrets.hardcoded is real but secrets.leaked is not"}); len(f) != 1 {
+		t.Fatalf("want exactly one ungrounded id (secrets.leaked), got %v", f)
+	}
+}

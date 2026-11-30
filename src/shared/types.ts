@@ -105,7 +105,7 @@ export interface ScanRecord {
 export interface WardenState {
   activeScans: ScanRecord[];
   recentScans: ScanRecord[];
-  waivers: { active: number; expiringIn7d: number };
+  waivers: { active: number; expiringIn7d: number; list?: Waiver[] };
 }
 
 export const initialWardenState: WardenState = {
@@ -123,6 +123,13 @@ export interface ScanParams {
 }
 
 /** What the workflow reports back to the agent on completion. */
+/** GET /agents/warden-agent/<workspace>/scans/<scanId> (read-only, for the report drawer). */
+export interface ScanDetail {
+  scan: ScanRecord;
+  report?: Report;
+  rules: RuleMeta[];
+}
+
 export interface ScanResult {
   scanId: string;
   repo: string;
