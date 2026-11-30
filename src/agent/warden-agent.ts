@@ -1,5 +1,5 @@
 import { AIChatAgent, type OnChatMessageOptions } from "@cloudflare/ai-chat";
-import { convertToModelMessages, pruneMessages, streamText, type UIMessage } from "ai";
+import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, pruneMessages, streamText, type UIMessage } from "ai";
 import {
   MAX_WAIVER_DAYS,
   initialWardenState,
@@ -43,6 +43,19 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
 
   override async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
     const started = Date.now();
+    // Cost guard for the public deployment: every chat turn is an LLM call.
+    const [ws, global] = await Promise.all([
+      this.env.CHAT_WORKSPACE_LIMITER.limit({ key: `ws:${this.name}` }),
+      this.env.CHAT_GLOBAL_LIMITER.limit({ key: "global" })
+    ]);
+    if (!ws.success || !global.success) {
+      metric("chat_rate_limited", { workspace: this.name, scope: !ws.success ? "workspace" : "global" });
+      return textResponse(
+        !ws.success
+          ? "You're sending messages faster than this demo allows (8 per minute per workspace). Please wait a minute and try again."
+          : "Warden is busy right now (the public demo has a global limit to cap model costs). Please try again in a minute."
+      );
+    }
     const messages = pruneMessages({
       messages: await convertToModelMessages(this.messages as UIMessage[]),
       toolCalls: "before-last-2-messages",
@@ -336,6 +349,19 @@ function toScan(r: Row): ScanRecord {
     summarySource: r.summary_source ? (String(r.summary_source) as "llm" | "template") : undefined,
     error: r.error ? String(r.error) : undefined
   };
+}
+
+/** A plain assistant message, streamed in the normal chat format (no LLM call). */
+function textResponse(text: string): Response {
+  const stream = createUIMessageStream({
+    execute: ({ writer }) => {
+      const id = crypto.randomUUID();
+      writer.write({ type: "text-start", id });
+      writer.write({ type: "text-delta", id, delta: text });
+      writer.write({ type: "text-end", id });
+    }
+  });
+  return createUIMessageStreamResponse({ stream });
 }
 
 /** One structured event per line: queryable in Workers Logs, shippable to Analytics Engine. */

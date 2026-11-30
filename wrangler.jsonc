@@ -16,6 +16,13 @@
 
   "ai": { "binding": "AI", "remote": true },
 
+  // Abuse/cost protection for the public URL (periods may be 10 or 60 s).
+  "ratelimits": [
+    { "name": "EDGE_LIMITER", "namespace_id": "1101", "simple": { "limit": 120, "period": 60 } },
+    { "name": "CHAT_WORKSPACE_LIMITER", "namespace_id": "1102", "simple": { "limit": 8, "period": 60 } },
+    { "name": "CHAT_GLOBAL_LIMITER", "namespace_id": "1103", "simple": { "limit": 60, "period": 60 } }
+  ],
+
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/agents/*", "/eval/*", "/api/*"]

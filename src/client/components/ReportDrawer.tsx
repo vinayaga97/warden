@@ -27,7 +27,15 @@ export function ReportDrawer({
     setError(null);
     fetch(`/agents/warden-agent/${encodeURIComponent(workspace)}/scans/${encodeURIComponent(scanId)}`)
       .then(async (r) => {
-        if (!r.ok) throw new Error(r.status === 404 ? "This scan isn't in this workspace." : `HTTP ${r.status}`);
+        if (!r.ok) {
+          throw new Error(
+            r.status === 404
+              ? "This scan isn't in this workspace."
+              : r.status === 429
+                ? "Too many requests. Please wait a minute and try again."
+                : `Couldn't load the report (HTTP ${r.status}).`
+          );
+        }
         return (await r.json()) as ScanDetail;
       })
       .then((d) => alive && setDetail(d))
