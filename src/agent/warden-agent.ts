@@ -1,6 +1,5 @@
 import { AIChatAgent, type OnChatMessageOptions } from "@cloudflare/ai-chat";
 import { convertToModelMessages, pruneMessages, streamText, type UIMessage } from "ai";
-import { createWorkersAI } from "workers-ai-provider";
 import {
   MAX_WAIVER_DAYS,
   initialWardenState,
@@ -14,7 +13,7 @@ import {
 } from "../shared/types";
 import { getRuleCatalog } from "../workflow/analyzer";
 import { userFacingError } from "../shared/errors";
-import { buildTools, callOptions, lastUserText, systemPrompt, type FindingsQuery, type ToolBackend } from "./brain";
+import { buildTools, callOptions, createAgentModel, lastUserText, systemPrompt, type FindingsQuery, type ToolBackend } from "./brain";
 import { activeWaivers, findScan, findingsPage, memoryDigest, scanView } from "./queries";
 
 const SCHEMA_VERSION = 1;
@@ -43,7 +42,6 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
 
   override async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
     const started = Date.now();
-    const workersai = createWorkersAI({ binding: this.env.AI });
     const messages = pruneMessages({
       messages: await convertToModelMessages(this.messages as UIMessage[]),
       toolCalls: "before-last-2-messages",
@@ -51,7 +49,7 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
     });
     const result = streamText({
       ...callOptions({
-        model: workersai(this.env.MODEL_ID),
+        model: createAgentModel(this.env.AI, this.env.MODEL_ID),
         system: systemPrompt(new Date(), await this.memory()),
         messages,
         tools: buildTools(this, { lastUserText: lastUserText(messages) })

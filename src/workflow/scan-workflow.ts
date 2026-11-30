@@ -3,7 +3,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { createWorkersAI } from "workers-ai-provider";
 import { generateText } from "ai";
 import type { WardenAgent } from "../agent/warden-agent";
-import type { Report, ScanParams, ScanResult } from "../shared/types";
+import { toAnalyzerWaiver, type Report, type ScanParams, type ScanResult } from "../shared/types";
 import { AnalyzerError, analyzerJSON, getRuleCatalog } from "./analyzer";
 import { SUMMARY_SYSTEM, checkGrounding, digest, templateSummary } from "./summary";
 
@@ -64,7 +64,7 @@ export class ScanWorkflow extends AgentWorkflow<WardenAgent, ScanParams> {
           return await analyzerJSON<Report>(
             this.env,
             "/v1/scans",
-            { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo, ref: sha, waivers }) },
+            { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo, ref: sha, waivers: waivers.map(toAnalyzerWaiver) }) },
             scanId
           );
         } catch (err) {

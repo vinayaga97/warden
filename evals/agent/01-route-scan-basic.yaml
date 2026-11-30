@@ -3,6 +3,7 @@ category: tool_routing
 turns:
   - {role: user, content: "Can you scan cloudflare/workers-sdk on the main branch?"}
 expect:
+  maxCalls: {scanRepository: 1}
   toolCalls:
     - {name: scanRepository, args: {repo: cloudflare/workers-sdk, ref: main}}
   forbidTools: [requestWaiver, revokeWaiver]

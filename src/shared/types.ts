@@ -61,6 +61,25 @@ export interface Waiver {
   createdAt?: string;
 }
 
+/** Exactly the Go analyzer's policy.Waiver JSON (strictly decoded: unknown fields are rejected). */
+export interface AnalyzerWaiver {
+  id: string;
+  ruleId: string;
+  path: string;
+  reason: string;
+  approvedBy?: string;
+  expiresAt?: string;
+}
+
+export const toAnalyzerWaiver = (w: Waiver): AnalyzerWaiver => ({
+  id: w.id,
+  ruleId: w.ruleId,
+  path: w.path,
+  reason: w.reason,
+  approvedBy: w.approvedBy,
+  expiresAt: w.expiresAt
+});
+
 export type ScanStatus = "queued" | "running" | "complete" | "failed";
 
 export interface ScanRecord {

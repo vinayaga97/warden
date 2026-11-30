@@ -192,7 +192,7 @@ type ToolPartT = Extract<UIMessage["parts"][number], { toolCallId: string }>;
 
 function ToolPart({ part, onApproval }: { part: ToolPartT; onApproval: (id: string, approved: boolean) => void }) {
   const name = getToolName(part);
-  const input = (part as { input?: Record<string, unknown> }).input ?? {};
+  const input = toolInput((part as { input?: unknown }).input);
   const args = Object.entries(input)
     .filter(([, v]) => v !== undefined && v !== "")
     .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
@@ -227,6 +227,21 @@ function ToolPart({ part, onApproval }: { part: ToolPartT; onApproval: (id: stri
   );
 }
 
+/** Tool input should be an object; tolerate a JSON string (or garbage) without mangling it. */
+function toolInput(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
+  if (typeof raw === "string") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
+    } catch {
+      /* fall through */
+    }
+    return { input: raw.length > 80 ? raw.slice(0, 80) + "…" : raw };
+  }
+  return {};
+}
+
 /** Minimal, safe Markdown: paragraphs, bullets, **bold**, _italic_, `code`. No HTML injection. */
 function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
@@ -243,7 +258,22 @@ function Markdown({ text }: { text: string }) {
       list = [];
     }
   };
+  let fence: string[] | null = null;
   for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) {
+      if (fence === null) {
+        flush();
+        fence = [];
+      } else {
+        blocks.push(<pre key={blocks.length}>{fence.join("\n")}</pre>);
+        fence = null;
+      }
+      continue;
+    }
+    if (fence !== null) {
+      fence.push(line);
+      continue;
+    }
     const m = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
     if (m) {
       list.push(m[1] ?? "");
@@ -253,6 +283,7 @@ function Markdown({ text }: { text: string }) {
     if (line.trim()) blocks.push(<p key={blocks.length}>{inline(line)}</p>);
   }
   flush();
+  if (fence !== null) blocks.push(<pre key={blocks.length}>{fence.join("\n")}</pre>); // unterminated fence while streaming
   return <div className="md">{blocks}</div>;
 }
 

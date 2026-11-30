@@ -1,4 +1,5 @@
-import { isStepCount, tool, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import { isStepCount, simulateStreamingMiddleware, tool, wrapLanguageModel, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import { createWorkersAI } from "workers-ai-provider";
 import { z } from "zod";
 import { MAX_WAIVER_DAYS, type RuleMeta, type Severity, type Waiver } from "../shared/types";
 
@@ -40,6 +41,8 @@ const repoSchema = z
 export interface TurnContext {
   /** The user's latest message; drives deterministic guardrails. */
   lastUserText: string;
+  /** Set by the first scanRepository call of this turn (one scan per turn). */
+  startedScan?: unknown;
 }
 
 export function buildTools(b: ToolBackend, ctx: TurnContext = { lastUserText: "" }) {
@@ -51,7 +54,15 @@ export function buildTools(b: ToolBackend, ctx: TurnContext = { lastUserText: ""
         repo: repoSchema,
         ref: z.string().min(1).max(200).default("main").describe("Branch, tag or commit SHA. Defaults to main.")
       }),
-      execute: async ({ repo, ref }) => b.startScan(repo, ref)
+      // Deterministic loop guard (found in live testing): scans finish in ~4s, so a
+      // model that re-calls this tool would start a fresh scan each time.
+      execute: async ({ repo, ref }) => {
+        if (ctx.startedScan) {
+          return { alreadyStarted: ctx.startedScan, note: "A scan was already started in this turn. Do not start another or poll; reply to the user now." };
+        }
+        ctx.startedScan = await b.startScan(repo, ref);
+        return ctx.startedScan;
+      }
     }),
 
     getScanReport: tool({
@@ -61,7 +72,12 @@ export function buildTools(b: ToolBackend, ctx: TurnContext = { lastUserText: ""
         scanId: z.string().optional(),
         repo: repoSchema.optional()
       }),
-      execute: async (q) => b.getScan(q)
+      execute: async (q) => {
+        if (ctx.startedScan) {
+          return { note: "You started this scan in the current turn; its results will be posted automatically. Do not poll. Reply to the user now." };
+        }
+        return b.getScan(q);
+      }
     }),
 
     listFindings: tool({
@@ -173,6 +189,22 @@ export function lastUserText(messages: ModelMessage[]): string {
     return m.content.map((p) => (p.type === "text" ? p.text : "")).join(" ");
   }
   return "";
+}
+
+/**
+ * The ONE model factory used by the live agent and by /eval/turn.
+ *
+ * Workers AI's streaming tool-call deltas for Llama 3.3 are assembled
+ * incorrectly (arguments arrive duplicated and as a string), while the
+ * non-streaming response is correct. So we call the model non-streaming and
+ * replay it as a stream: the UI plumbing is unchanged, text arrives per step
+ * instead of per token. Because evals use this same factory, they measure
+ * exactly what users get (they previously used a different path and missed
+ * this bug).
+ */
+export function createAgentModel(ai: Ai, modelId: string): LanguageModel {
+  const workersai = createWorkersAI({ binding: ai });
+  return wrapLanguageModel({ model: workersai(modelId), middleware: simulateStreamingMiddleware() });
 }
 
 /** Shared model settings for both the live agent and the eval endpoint. */

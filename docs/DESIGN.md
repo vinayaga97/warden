@@ -123,6 +123,8 @@ State and orchestration live in TypeScript on Workers. Analysis lives in Go. The
    CI · `warden scan .` (exit 0/1, SARIF) ┘
 ```
 
+Sequence and waiver-flow diagrams: [`DIAGRAMS.md`](DIAGRAMS.md).
+
 The agent is the only stateful component. The Workflow makes scans durable. The Go analyzer is stateless and also ships as the CI binary.
 
 **Scan flow**

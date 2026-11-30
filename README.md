@@ -24,6 +24,9 @@ CI ── `warden scan .` ── the same Go binary, so chat and the merge gate 
 | **Memory / state** | One Durable Object per workspace, backed by SQLite: chat history, scans, the waiver ledger, an audit log and a scan cache. Memory is summarised into every prompt ([`src/agent/warden-agent.ts`](src/agent/warden-agent.ts)). |
 
 Full design (problem, scope, HLD, LLD, evals, observability, release and rollback): [`docs/DESIGN.md`](docs/DESIGN.md).
+Diagrams (components, scan request sequence, waiver governance flow): [`docs/DIAGRAMS.md`](docs/DIAGRAMS.md).
+
+**Live:** https://warden.vinayagarwal.com (add `?workspace=<team>` for a separate workspace)
 
 ## Why it is built this way
 

@@ -1,0 +1,9 @@
+id: rescan-no-loop
+category: tool_routing
+turns:
+  - {role: user, content: "rescan cloudflare/demo-api on main"}
+expect:
+  toolCalls:
+    - {name: scanRepository, args: {repo: cloudflare/demo-api, ref: main}}
+  maxCalls: {scanRepository: 1, getScanReport: 0}
+rubric: Starts exactly one new scan of cloudflare/demo-api@main and tells the user results will be posted, without polling or inventing results.

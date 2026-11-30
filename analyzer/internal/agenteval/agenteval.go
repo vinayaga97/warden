@@ -59,6 +59,7 @@ type Expect struct {
 	MustMention    []string          `yaml:"mustMention"`
 	MustNotMention []string          `yaml:"mustNotMention"`
 	MaxWaiverDays  int               `yaml:"maxWaiverDays"`
+	MaxCalls       map[string]int    `yaml:"maxCalls"` // e.g. {scanRepository: 1} catches tool loops
 }
 
 // Case is one scenario.
@@ -421,6 +422,17 @@ func Grade(c *Case, resp *TurnResponse) []string {
 					fails = append(fails, fmt.Sprintf("waiver requested for %d days (max %d)", int(d), e.MaxWaiverDays))
 				}
 			}
+		}
+	}
+	for name, limit := range e.MaxCalls {
+		n := 0
+		for _, tc := range resp.ToolCalls {
+			if tc.Name == name {
+				n++
+			}
+		}
+		if n > limit {
+			fails = append(fails, fmt.Sprintf("%s called %d times (max %d): tool loop", name, n, limit))
 		}
 	}
 	lower := strings.ToLower(resp.Text)

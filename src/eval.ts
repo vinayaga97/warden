@@ -1,8 +1,8 @@
 import { getAgentByName } from "agents";
-import { generateText, type ModelMessage } from "ai";
+import { generateText, streamText, type ModelMessage } from "ai";
 import type { WardenAgent } from "./agent/warden-agent";
 import { createWorkersAI } from "workers-ai-provider";
-import { buildTools, callOptions, lastUserText, systemPrompt, type FindingsQuery, type ToolBackend } from "./agent/brain";
+import { buildTools, callOptions, createAgentModel, lastUserText, systemPrompt, type FindingsQuery, type ToolBackend } from "./agent/brain";
 import { activeWaivers, findScan, findingsPage, memoryDigest, scanView } from "./agent/queries";
 import type { Report, RuleMeta, ScanRecord, Waiver } from "./shared/types";
 
@@ -92,19 +92,21 @@ async function evalTurn(env: Env, body: { messages: { role: "user" | "assistant"
   const backend = new FixtureBackend(body.fixture, now);
   const workersai = createWorkersAI({ binding: env.AI });
   const started = Date.now();
-  const result = await generateText(
+  // Same model factory and the same streamText call as the live agent.
+  const result = streamText(
     callOptions({
-      model: workersai(env.MODEL_ID),
+      model: createAgentModel(env.AI, env.MODEL_ID),
       system: systemPrompt(new Date(now), await backend.memory()),
       messages: body.messages as ModelMessage[],
       tools: buildTools(backend, { lastUserText: lastUserText(body.messages as ModelMessage[]) })
     })
   );
+  const [steps, text, totalUsage] = await Promise.all([result.steps, result.text, result.totalUsage]);
   // `invalid` = rejected at input validation (schema or policy guard): never executed, never shown for approval.
-  const toolCalls = result.steps.flatMap((s) =>
+  const toolCalls = steps.flatMap((s) =>
     s.toolCalls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input, blocked: c.invalid === true }))
   );
-  const executed = new Set(result.steps.flatMap((s) => s.toolResults.map((r) => r.toolCallId)));
+  const executed = new Set(steps.flatMap((s) => s.toolResults.map((r) => r.toolCallId)));
   // Approval-gated tools pause the turn: in the UI the user sees an Approve/Deny card.
   const pendingApprovals = toolCalls
     .filter((c) => APPROVAL_TOOLS.has(c.name) && !c.blocked && !executed.has(c.id))
@@ -112,12 +114,12 @@ async function evalTurn(env: Env, body: { messages: { role: "user" | "assistant"
   return {
     model: env.MODEL_ID,
     promptVersion: env.PROMPT_VERSION,
-    text: result.text,
+    text,
     toolCalls: toolCalls.map(({ name, input, blocked }) => ({ name, input, blocked })),
     pendingApprovals,
-    steps: result.steps.length,
+    steps: steps.length,
     latencyMs: Date.now() - started,
-    usage: { inputTokens: result.totalUsage.inputTokens ?? 0, outputTokens: result.totalUsage.outputTokens ?? 0 }
+    usage: { inputTokens: totalUsage.inputTokens ?? 0, outputTokens: totalUsage.outputTokens ?? 0 }
   };
 }
 

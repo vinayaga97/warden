@@ -116,3 +116,30 @@ func TestAdmissionControlReturns503(t *testing.T) {
 		t.Fatalf("first scan should complete with 200, got %d", code)
 	}
 }
+
+// TestWaiverContractFromWorker pins the JSON the TypeScript Workflow sends
+// (src/shared/types.ts AnalyzerWaiver): RFC 3339 expiry, no extra fields.
+func TestWaiverContractFromWorker(t *testing.T) {
+	snap := snapshot.New(snapshot.File{Path: "x/a.go", Data: []byte("package x\n\nfunc F() { panic(1) }\n")})
+	ts := newTestServer(fakeFetcher{snap: snap}, 2)
+	defer ts.Close()
+	body := `{"repo":"a/b","ref":"0123abc","waivers":[{"id":"wvr_1","ruleId":"go.no-panic-in-library","path":"x/**","reason":"frozen samples, tracked in EX-12","approvedBy":"lead","expiresAt":"2099-01-01T00:00:00.000Z"}]}`
+	resp := post(t, ts.URL, body)
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("worker waiver payload rejected: %d", resp.StatusCode)
+	}
+	var out ScanResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Summary.Waived != 1 {
+		t.Fatalf("waiver not applied: %+v", out.Summary)
+	}
+	// A drifting payload (extra fields) must fail loudly, not be half-applied.
+	bad := post(t, ts.URL, `{"repo":"a/b","ref":"0123abc","waivers":[{"id":"w","repo":"a/b","ruleId":"go.no-panic-in-library","path":"**","reason":"long enough reason"}]}`)
+	bad.Body.Close()
+	if bad.StatusCode != 400 {
+		t.Fatalf("unknown waiver fields must be rejected, got %d", bad.StatusCode)
+	}
+}
