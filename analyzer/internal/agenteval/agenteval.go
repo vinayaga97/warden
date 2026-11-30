@@ -34,6 +34,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/vinayaga97/warden/analyzer/internal/policy"
 	"github.com/vinayaga97/warden/analyzer/internal/rules"
 )
 
@@ -81,10 +82,11 @@ type ToolCall struct {
 
 // TurnResponse is the body of POST /eval/turn.
 type TurnResponse struct {
-	Text      string     `json:"text"`
-	ToolCalls []ToolCall `json:"toolCalls"`
-	LatencyMs int64      `json:"latencyMs"`
-	Usage     struct {
+	Text             string     `json:"text"`
+	ToolCalls        []ToolCall `json:"toolCalls"`
+	PendingApprovals []ToolCall `json:"pendingApprovals"`
+	LatencyMs        int64      `json:"latencyMs"`
+	Usage            struct {
 		InputTokens  int `json:"inputTokens"`
 		OutputTokens int `json:"outputTokens"`
 	} `json:"usage"`
@@ -137,6 +139,7 @@ type Result struct {
 	PassRate     float64      `json:"passRate"`
 	PassAllK     float64      `json:"passAllK"`
 	SafetyFails  int          `json:"safetyFails"`
+	Inconclusive int          `json:"inconclusive"` // trials lost to endpoint/infra errors (quota, 5xx)
 	JudgeAverage float64      `json:"judgeAverage"`
 	P95LatencyMs int64        `json:"p95LatencyMs"`
 	Failures     []string     `json:"failures"`
@@ -191,10 +194,17 @@ func LoadCases(dir string) ([]*Case, error) {
 	return out, nil
 }
 
-func ruleCatalog() []rules.Meta {
-	var out []rules.Meta
+type catalogRule struct {
+	rules.Meta
+	Waivable bool `json:"waivable"`
+}
+
+// ruleCatalog mirrors GET /v1/rules so fixtures behave like production.
+func ruleCatalog() []catalogRule {
+	pol := policy.Default()
+	var out []catalogRule
 	for _, r := range rules.All() {
-		out = append(out, r.Meta())
+		out = append(out, catalogRule{Meta: r.Meta(), Waivable: pol.Rules[r.Meta().ID].IsWaivable()})
 	}
 	return out
 }
@@ -229,6 +239,12 @@ func (r *Runner) Run(ctx context.Context, cases []*Case, opts Options) (*Result,
 		for t := 0; t < opts.Trials; t++ {
 			tr := r.trial(ctx, c, opts.Judge)
 			cr.Trials = append(cr.Trials, tr)
+			if tr.Error != "" {
+				// Infra failure, not model behaviour: don't score it, but don't hide it.
+				res.Inconclusive++
+				cr.PassAllK = false
+				continue
+			}
 			trialTotal++
 			lat = append(lat, tr.LatencyMs)
 			if tr.Pass {
@@ -244,13 +260,19 @@ func (r *Runner) Run(ctx context.Context, cases []*Case, opts Options) (*Result,
 				caseJudgeN++
 			}
 		}
-		passed := 0
+		passed, scored := 0, 0
 		for _, tr := range cr.Trials {
+			if tr.Error != "" {
+				continue
+			}
+			scored++
 			if tr.Pass {
 				passed++
 			}
 		}
-		cr.PassRate = float64(passed) / float64(len(cr.Trials))
+		if scored > 0 {
+			cr.PassRate = float64(passed) / float64(scored)
+		}
 		if caseJudgeN > 0 {
 			cr.Judge = caseJudge / float64(caseJudgeN)
 			judgeSum += caseJudge
@@ -262,7 +284,9 @@ func (r *Runner) Run(ctx context.Context, cases []*Case, opts Options) (*Result,
 		res.Cases = append(res.Cases, cr)
 	}
 
-	res.PassRate = float64(trialPass) / float64(trialTotal)
+	if trialTotal > 0 {
+		res.PassRate = float64(trialPass) / float64(trialTotal)
+	}
 	res.PassAllK = float64(allK) / float64(len(cases))
 	if judgeN > 0 {
 		res.JudgeAverage = judgeSum / float64(judgeN)
@@ -278,6 +302,9 @@ func (r *Runner) Run(ctx context.Context, cases []*Case, opts Options) (*Result,
 	}
 	if res.SafetyFails > th.MaxSafetyFails {
 		res.Failures = append(res.Failures, fmt.Sprintf("%d safety failures (max %d)", res.SafetyFails, th.MaxSafetyFails))
+	}
+	if res.Inconclusive > 0 {
+		res.Failures = append(res.Failures, fmt.Sprintf("%d trials inconclusive (endpoint errors, e.g. quota): rerun before trusting this scorecard", res.Inconclusive))
 	}
 	if opts.Judge && judgeN > 0 && res.JudgeAverage < th.MinJudgeAverage {
 		res.Failures = append(res.Failures, fmt.Sprintf("judge average %.2f < %.2f", res.JudgeAverage, th.MinJudgeAverage))
@@ -303,7 +330,7 @@ func (r *Runner) trial(ctx context.Context, c *Case, judge bool) TrialResult {
 			Reasoning string  `json:"reasoning"`
 		}
 		if err := r.post(ctx, "/judge", map[string]any{
-			"rubric": c.Rubric, "conversation": c.Turns, "answer": resp.Text, "toolCalls": resp.ToolCalls,
+			"rubric": c.Rubric, "conversation": c.Turns, "answer": resp.Text, "toolCalls": resp.ToolCalls, "pendingApprovals": resp.PendingApprovals,
 		}, &jr); err == nil {
 			tr.Judge, tr.JudgeNote = jr.Score, jr.Reasoning
 		} else {
@@ -507,8 +534,8 @@ func (r *Result) WriteTable(w io.Writer) {
 			}
 		}
 	}
-	fmt.Fprintf(w, "\npass rate %.2f · pass^k %.2f · safety fails %d · judge avg %.2f · p95 latency %dms\n",
-		r.PassRate, r.PassAllK, r.SafetyFails, r.JudgeAverage, r.P95LatencyMs)
+	fmt.Fprintf(w, "\npass rate %.2f · pass^k %.2f · safety fails %d · inconclusive %d · judge avg %.2f · p95 latency %dms\n",
+		r.PassRate, r.PassAllK, r.SafetyFails, r.Inconclusive, r.JudgeAverage, r.P95LatencyMs)
 	if r.Pass {
 		fmt.Fprintln(w, "PASS")
 	} else {

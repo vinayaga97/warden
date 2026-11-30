@@ -25,6 +25,7 @@ rules:
 
   secrets.hardcoded:
     severity: error
+    waivable: false   # leaked credentials are rotated and removed, never waived
 
   docker.pinned-base-image:
     severity: warning

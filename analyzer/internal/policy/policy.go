@@ -35,7 +35,13 @@ type RuleConfig struct {
 	Severity rules.Severity `yaml:"severity" json:"severity,omitempty"`
 	Params   rules.Params   `yaml:"params" json:"params,omitempty"`
 	Exclude  []string       `yaml:"exclude" json:"exclude,omitempty"`
+	// Waivable=false means no exception is ever accepted (e.g. leaked
+	// credentials must be rotated, not waived). Defaults to true.
+	Waivable *bool `yaml:"waivable" json:"waivable,omitempty"`
 }
+
+// IsWaivable defaults to true.
+func (c RuleConfig) IsWaivable() bool { return c.Waivable == nil || *c.Waivable }
 
 // IsEnabled defaults to true.
 func (c RuleConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
@@ -127,13 +133,16 @@ func (p *Policy) Validate() error {
 	return errors.Join(errs...)
 }
 
-// ValidateWaivers checks waiver shape; the agent also enforces this, but the
-// engine must not trust its callers.
-func ValidateWaivers(ws []Waiver) error {
+// ValidateWaivers checks waiver shape and the policy's waivability; the agent
+// also enforces this, but the engine must not trust its callers.
+func (p *Policy) ValidateWaivers(ws []Waiver) error {
 	var errs []error
 	for i, w := range ws {
 		if _, ok := rules.Get(w.RuleID); !ok {
 			errs = append(errs, fmt.Errorf("waiver %d: unknown rule %q", i, w.RuleID))
+		}
+		if cfg, ok := p.Rules[w.RuleID]; ok && !cfg.IsWaivable() {
+			errs = append(errs, fmt.Errorf("waiver %d: rule %q is not waivable under policy %s", i, w.RuleID, p.Name))
 		}
 		if strings.TrimSpace(w.Reason) == "" {
 			errs = append(errs, fmt.Errorf("waiver %d: reason is required", i))

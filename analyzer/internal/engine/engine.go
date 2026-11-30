@@ -69,7 +69,7 @@ func Run(ctx context.Context, snap *snapshot.Snapshot, pol *policy.Policy, waive
 	if err := pol.Validate(); err != nil {
 		return nil, err
 	}
-	if err := policy.ValidateWaivers(waivers); err != nil {
+	if err := pol.ValidateWaivers(waivers); err != nil {
 		return nil, err
 	}
 

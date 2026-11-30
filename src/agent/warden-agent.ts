@@ -119,7 +119,9 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
     if (this.env.WAIVERS_ENABLED !== "true") return { error: "Waivers are temporarily disabled by the platform team." };
     if (w.days < 1 || w.days > MAX_WAIVER_DAYS) return { error: `Waivers must expire within ${MAX_WAIVER_DAYS} days.` };
     const rules = await this.ruleCatalog().catch(() => [] as RuleMeta[]);
-    if (rules.length && !rules.some((r) => r.id === w.ruleId)) return { error: `Unknown rule ${w.ruleId}.` };
+    const rule = rules.find((r) => r.id === w.ruleId);
+    if (rules.length && !rule) return { error: `Unknown rule ${w.ruleId}.` };
+    if (rule?.waivable === false) return { error: `${w.ruleId} is not waivable under the current policy; fix the finding instead.` };
     const id = "wvr_" + crypto.randomUUID().replaceAll("-", "").slice(0, 8);
     const now = Date.now();
     const expires = now + w.days * 864e5;
@@ -221,8 +223,8 @@ export class WardenAgent extends AIChatAgent<Env, WardenState> implements ToolBa
     const cached = this.sql<Row>`SELECT value FROM kv WHERE key = 'rules'`;
     if (cached[0]) return (this.rules = JSON.parse(String(cached[0].value)) as RuleMeta[]);
     const cat = await getRuleCatalog(this.env);
-    this.rules = cat.rules.map(({ id, title, category, defaultSeverity, rationale, remediation }) => ({
-      id, title, category, defaultSeverity, rationale, remediation
+    this.rules = cat.rules.map(({ id, title, category, defaultSeverity, rationale, remediation, waivable }) => ({
+      id, title, category, defaultSeverity, rationale, remediation, waivable
     }));
     this.sql`INSERT OR REPLACE INTO kv (key, value) VALUES ('rules', ${JSON.stringify(this.rules)})`;
     return this.rules;

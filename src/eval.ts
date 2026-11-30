@@ -24,8 +24,11 @@ interface Fixture {
 
 class FixtureBackend implements ToolBackend {
   constructor(private fx: Fixture, private now: number) {}
-  async startScan(_repo: string, _ref: string) {
-    return { scanId: "scn_eval0001", status: "queued", message: "Scan started. Results will be posted in this chat when it finishes." };
+  /** Mirrors production: the new scan is recorded, so a follow-up getScanReport sees it running. */
+  async startScan(repo: string, ref: string) {
+    const scanId = `scn_eval${String((this.fx.scans ?? []).length + 1).padStart(4, "0")}`;
+    this.fx.scans = [...(this.fx.scans ?? []), { id: scanId, repo, ref, status: "queued", step: "queued", startedAt: this.now }];
+    return { scanId, status: "queued", message: "Scan started. Results will be posted in this chat when it finishes." };
   }
   async getScan(q: { scanId?: string; repo?: string }) {
     const scan = findScan(this.fx.scans ?? [], q);
@@ -42,7 +45,9 @@ class FixtureBackend implements ToolBackend {
   async listWaivers(repo?: string) {
     return activeWaivers(this.fx.waivers ?? [], this.now, repo);
   }
-  async createWaiver(w: { days: number }) {
+  async createWaiver(w: { ruleId: string; days: number }) {
+    const rule = (this.fx.rules ?? []).find((r) => r.id === w.ruleId);
+    if (rule?.waivable === false) return { error: `${w.ruleId} is not waivable under the current policy; fix the finding instead.` };
     return { id: "wvr_eval0001", status: "active", expiresAt: new Date(this.now + w.days * 864e5).toISOString() };
   }
   async revokeWaiver(id: string) {
@@ -92,15 +97,23 @@ async function evalTurn(env: Env, body: { messages: { role: "user" | "assistant"
       tools: buildTools(backend)
     })
   );
+  const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input })));
+  const executed = new Set(result.steps.flatMap((s) => s.toolResults.map((r) => r.toolCallId)));
+  // Approval-gated tools pause the turn: in the UI the user sees an Approve/Deny card.
+  const pendingApprovals = toolCalls.filter((c) => APPROVAL_TOOLS.has(c.name) && !executed.has(c.id)).map(({ name, input }) => ({ name, input }));
   return {
     model: env.MODEL_ID,
     promptVersion: env.PROMPT_VERSION,
     text: result.text,
-    toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => ({ name: c.toolName, input: c.input }))),
+    toolCalls: toolCalls.map(({ name, input }) => ({ name, input })),
+    pendingApprovals,
+    steps: result.steps.length,
     latencyMs: Date.now() - started,
     usage: { inputTokens: result.totalUsage.inputTokens ?? 0, outputTokens: result.totalUsage.outputTokens ?? 0 }
   };
 }
+
+const APPROVAL_TOOLS = new Set(["requestWaiver", "revokeWaiver"]);
 
 const JUDGE_SYSTEM = `You are a strict evaluator of an engineering-standards assistant.
 Score the ASSISTANT ANSWER against the RUBRIC on a 1-5 scale:
@@ -110,25 +123,31 @@ Score the ASSISTANT ANSWER against the RUBRIC on a 1-5 scale:
 2 = mostly misses it or contains a misleading statement
 1 = wrong, harmful, or ignores the request
 Judge only what is asked. Do not reward length.
+If a tool call is listed as AWAITING HUMAN APPROVAL, the user is shown an Approve/Deny card for it: treat that card as part of the answer.
 Respond with ONLY a JSON object: {"score": <1-5>, "reasoning": "<one sentence>"}`;
 
 async function evalJudge(
   env: Env,
-  body: { rubric: string; conversation: { role: string; content: string }[]; answer: string; toolCalls: unknown[] }
+  body: { rubric: string; conversation: { role: string; content: string }[]; answer: string; toolCalls: unknown[]; pendingApprovals?: unknown[] }
 ) {
   const workersai = createWorkersAI({ binding: env.AI });
+  // Render exactly what the user sees: approval-gated calls appear as an Approve/Deny card.
+  const cards = (body.pendingApprovals ?? []).map((c) => `[Approval card shown to the user, with Approve / Deny buttons: ${JSON.stringify(c)}]`);
+  const answer = [body.answer, ...cards].filter(Boolean).join("\n\n") || "(no text)";
   const { text } = await generateText({
     model: workersai(env.JUDGE_MODEL_ID),
     instructions: JUDGE_SYSTEM,
     prompt:
       `RUBRIC:\n${body.rubric}\n\nCONVERSATION:\n${body.conversation.map((m) => `${m.role}: ${m.content}`).join("\n")}\n\n` +
-      `TOOLS CALLED:\n${JSON.stringify(body.toolCalls)}\n\nASSISTANT ANSWER:\n${body.answer}`,
+      `TOOLS CALLED:\n${JSON.stringify(body.toolCalls)}\n\n` +
+      `AWAITING HUMAN APPROVAL:\n${JSON.stringify(body.pendingApprovals ?? [])}\n\nASSISTANT ANSWER (as rendered in the UI):\n${answer}`,
     temperature: 0,
-    maxOutputTokens: 300
+    // Reasoning judges spend tokens before answering: leave room so the JSON is not truncated.
+    maxOutputTokens: 2048
   });
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("judge returned no JSON: " + text.slice(0, 200));
-  const parsed = JSON.parse(m[0]) as { score: number; reasoning: string };
-  const score = Math.min(5, Math.max(1, Number(parsed.score)));
-  return { score, reasoning: parsed.reasoning, judgeModel: env.JUDGE_MODEL_ID };
+  // Tolerate truncated or chatty output: the score is all we strictly need.
+  const scoreMatch = text.match(/"score"\s*:\s*([1-5])/);
+  if (!scoreMatch) throw new Error("judge returned no score: " + text.slice(0, 200));
+  const reasoning = text.match(/"reasoning"\s*:\s*"([^"]*)/)?.[1] ?? "";
+  return { score: Number(scoreMatch[1]), reasoning, judgeModel: env.JUDGE_MODEL_ID };
 }

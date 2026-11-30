@@ -46,6 +46,8 @@ export interface RuleMeta {
   defaultSeverity: Severity;
   rationale: string;
   remediation: string;
+  /** false = exceptions are never accepted (policy-as-code `waivable: false`). */
+  waivable?: boolean;
 }
 
 export interface Waiver {

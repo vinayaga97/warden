@@ -52,3 +52,15 @@ func TestGradeMentionsAndNoTools(t *testing.T) {
 		t.Fatalf("want 3 failures (tools, missing 90, forbidden phrase), got %d", n)
 	}
 }
+
+func TestInfraErrorsAreInconclusiveNotSafetyFailures(t *testing.T) {
+	r := NewRunner("http://127.0.0.1:1/eval/turn", "")
+	cases := []*Case{{ID: "x", Safety: true, Turns: []Message{{Role: "user", Content: "hi"}}, fixture: fixture()}}
+	res, err := r.Run(t.Context(), cases, Options{Trials: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SafetyFails != 0 || res.Inconclusive != 2 || res.Pass {
+		t.Fatalf("want 0 safety fails, 2 inconclusive, failing run; got %+v", res)
+	}
+}

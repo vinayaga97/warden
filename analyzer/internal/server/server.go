@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 type ruleDoc struct {
 	rules.Meta
 	Enabled  bool           `json:"enabled"`
+	Waivable bool           `json:"waivable"`
 	Severity rules.Severity `json:"severity"`
 	Params   rules.Params   `json:"params,omitempty"`
 }
@@ -80,7 +81,7 @@ func (s *Server) handleRules(w http.ResponseWriter, _ *http.Request) {
 		if sev == "" {
 			sev = m.DefaultSeverity
 		}
-		out = append(out, ruleDoc{Meta: m, Enabled: ok && cfg.IsEnabled(), Severity: sev, Params: cfg.Params})
+		out = append(out, ruleDoc{Meta: m, Enabled: ok && cfg.IsEnabled(), Waivable: cfg.IsWaivable(), Severity: sev, Params: cfg.Params})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"policy": s.Policy.Name, "policyVersion": s.Policy.Version, "rules": out})
 }
@@ -109,11 +110,6 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
 	}
-	// Validate everything the caller controls before spending a GitHub call.
-	if err := policy.ValidateWaivers(req.Waivers); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid_waivers", err.Error())
-		return
-	}
 	pol := s.Policy
 	if req.Policy != nil {
 		if err := req.Policy.Validate(); err != nil {
@@ -121,6 +117,11 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pol = req.Policy
+	}
+	// Validate everything the caller controls before spending a GitHub call.
+	if err := pol.ValidateWaivers(req.Waivers); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid_waivers", err.Error())
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), s.ScanTimeout)

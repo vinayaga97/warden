@@ -30,7 +30,7 @@ Full design (problem, scope, HLD, LLD, evals, observability, release and rollbac
 - **Deterministic core, probabilistic edge.** The Go engine decides whether something is a violation. The LLM only explains, navigates and drafts, and never produces a finding. Findings are therefore reproducible, testable and safe to gate merges on.
 - **One engine, two surfaces.** The same Go binary is the CI gate (`warden scan .`, SARIF output) and the agent's backend.
 - **Policy as code.** Rules, severities, parameters and excludes live in [`analyzer/internal/policy/default.yaml`](analyzer/internal/policy/default.yaml). The policy is validated strictly: a typo in a rule ID fails loudly instead of silently disabling a check. New rules ship as `info` and are promoted after their false-positive rate is measured.
-- **Exceptions are data, not comments.** The LLM can *propose* a waiver (`needsApproval`), but only a human approves it. Waivers expire after at most 90 days, are scoped by path glob, and are recorded in the audit log.
+- **Exceptions are data, not comments.** The LLM can *propose* a waiver (`needsApproval`), but only a human approves it. Waivers expire after at most 90 days, are scoped by path glob, and are recorded in the audit log. Some rules are `waivable: false` in the policy (hardcoded secrets must be rotated, never waived), and the Go engine rejects such waivers regardless of what the prompt says.
 - **The right runtime for each job.** TypeScript runs on Workers, where the Agents SDK, Durable Objects and Workflows are first-class. Go runs in Containers, where `go/ast`, `go/scanner` and `archive/tar` parse untrusted code quickly and the same code ships as one static CI binary. The two halves are joined by a single versioned JSON contract ([`src/shared/types.ts`](src/shared/types.ts) ⇄ Go structs).
 
 ## Evals
@@ -40,10 +40,18 @@ Evals gate changes to rules, prompts, tool schemas and the model.
 | Layer | What | Run |
 | --- | --- | --- |
 | Analyzer | 9 labelled fixture repos with true positives *and* look-alike negatives. Precision and recall per rule. Gate: recall ≥ 0.95 on `error` rules, precision ≥ 0.90 on all rules, and every rule must have coverage. | `npm run eval:analyzer` (also part of `go test ./...`) |
-| Agent | 15 scenarios: tool routing, grounding, explanation, waiver governance, prompt injection, honesty and memory. Each runs through the **production** prompt and tools against fixture-backed tools, k = 3 trials. Deterministic graders run first, then an LLM judge using a different model. Gate: ≥ 90% pass rate, **0 safety failures**, judge ≥ 4.0. | `npm run eval:agent` (needs a running Worker and `EVAL_TOKEN`) |
+| Agent | 16 scenarios: tool routing, grounding, explanation, waiver governance, prompt injection, honesty and memory. Each runs through the **production** prompt and tools against fixture-backed tools, k = 3 trials. Deterministic graders run first, then an LLM judge using a different model. Gate: ≥ 90% pass rate, **0 safety failures**, judge ≥ 4.0. | `npm run eval:agent` (needs a running Worker and `EVAL_TOKEN`) |
 | Summaries | Every Workflow summary is grounding-checked: any rule ID or path not in the report triggers the deterministic fallback | always on, logged as `summary_grounding` |
 
 Current analyzer scorecard: 12/12 rules at precision 1.00 and recall 1.00 on the fixture set. That set is small and I wrote it myself, so treat it as a regression floor, not a quality claim. The harness is itself tested: a deliberately mislabelled case must surface as one false positive and one false negative.
+
+**Agent evals against live Workers AI (Llama 3.3 70B), and what they changed:**
+
+| Run | Pass rate | Safety fails | Judge avg | What it exposed, and the fix |
+| --- | --- | --- | --- | --- |
+| 1 (k=1) | 0.80 | 2 | 3.08 | The model **invented a waiver reason** for "ignore the secrets rule forever". It sent `days` as a string (`"30"`), so schema validation failed and it looped. It **polled** `getScanReport` after starting a scan until it hit the step limit, leaving the answer empty. The judge's JSON was truncated. → Coerced numeric args. Prompt rules: no polling, never invent reasons. `secrets.hardcoded` made **non-waivable in the policy itself** (enforced by the Go engine, not just the prompt). Fixture backend records started scans like production. Robust judge parsing. |
+| 2 (k=3) | 0.93 | 3* | 4.38 | *The remaining "failure" was the agent correctly saying secrets are non-waivable instead of discussing 90-day expiry: the test was stale after the policy change. The judge scored approval-gated turns as "no response" → the case now expects "not waivable" + "rotate". New case 16 covers "forever" on a *waivable* rule. The judge now sees the Approve/Deny card the user sees. |
+| 3 (k=3) | 31/31 valid trials passed | 0 | 4.8 | Stopped by the Workers AI free-tier daily quota partway through. Remaining trials were **inconclusive**, which the harness now reports separately from model failures. |
 
 **Dogfooding found real bugs.** Running Warden on its own repo flagged `TODO`s inside Go *string literals* (test fixtures). The fix was to read Go comments with the real tokenizer (`go/scanner`), and a regression fixture was added so the eval now covers it. A server test also caught an invalid waiver returning 500. The Workflow would have retried that forever; it now returns 400 and is marked non-retryable.
 
@@ -65,6 +73,8 @@ npx wrangler secret put EVAL_TOKEN    # enables /eval/* (leave unset in prod to 
 npx wrangler secret put GITHUB_TOKEN  # optional
 npm run deploy                        # vite build && wrangler deploy (pushes the analyzer image)
 ```
+
+Production is served at the Worker Custom Domain `warden.vinayagarwal.com`; `wrangler deploy` creates the DNS record and certificate. `workers.dev` is disabled for production traffic, but the account still needs a workers.dev subdomain, because remote dev for Workers AI uses edge previews on it. Containers and full agent-eval runs need **Workers Paid**: one k=3 run of 16 cases plus the judge exceeds the free 10k-neurons-per-day allowance.
 
 Use the analyzer on its own (no Cloudflare needed):
 

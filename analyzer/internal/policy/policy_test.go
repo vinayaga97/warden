@@ -73,8 +73,15 @@ func TestWaiverActiveAndMatches(t *testing.T) {
 }
 
 func TestValidateWaiversRequiresReason(t *testing.T) {
-	err := ValidateWaivers([]Waiver{{RuleID: "repo.ci-config", Reason: "  "}})
+	err := Default().ValidateWaivers([]Waiver{{RuleID: "repo.ci-config", Reason: "  "}})
 	if err == nil || !strings.Contains(err.Error(), "reason") {
 		t.Fatalf("want reason error, got %v", err)
+	}
+}
+
+func TestNonWaivableRuleRejectsWaivers(t *testing.T) {
+	err := Default().ValidateWaivers([]Waiver{{RuleID: "secrets.hardcoded", Reason: "migrating to a secret store next sprint"}})
+	if err == nil || !strings.Contains(err.Error(), "not waivable") {
+		t.Fatalf("want not-waivable error, got %v", err)
 	}
 }

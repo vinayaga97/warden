@@ -28,7 +28,7 @@ export function digest(report: Report, n = 20) {
   return {
     repo: report.repo,
     ref: report.ref,
-    pass: report.pass,
+    verdict: report.pass ? "PASS" : "FAIL",
     policy: `${report.policy}@v${report.policyVersion}`,
     counts: report.summary,
     truncated: report.truncated,
@@ -38,7 +38,15 @@ export function digest(report: Report, n = 20) {
       severity: f.severity,
       location: f.path ? (f.line ? `${f.path}:${f.line}` : f.path) : "(repo)",
       message: f.message
-    }))
+    })),
+    waived: report.findings
+      .filter((f) => f.waived)
+      .slice(0, 10)
+      .map((f) => ({
+        ruleId: f.ruleId,
+        location: f.path ? (f.line ? `${f.path}:${f.line}` : f.path) : "(repo)",
+        waiverReason: f.waiverReason
+      }))
   };
 }
 

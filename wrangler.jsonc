@@ -5,6 +5,12 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
 
+  // Production is served only on the custom domain (DNS record + cert are created on deploy).
+  // workers.dev stays off for prod traffic; per-version preview URLs stay on for PR previews.
+  "routes": [{ "pattern": "warden.vinayagarwal.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": true,
+
   // Workers Logs: structured console.log JSON is queryable in the dashboard.
   "observability": { "enabled": true, "head_sampling_rate": 1 },
 
